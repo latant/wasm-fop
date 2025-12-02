@@ -2,7 +2,9 @@ import org.apache.fop.apps.FopConfParser;
 import org.apache.fop.apps.MimeConstants;
 import org.apache.xmlgraphics.io.Resource;
 import org.apache.xmlgraphics.io.ResourceResolver;
+import org.xml.sax.InputSource;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
@@ -47,10 +49,21 @@ public class FopImpl {
 
   private void doTransform(InputStream input, OutputStream output, byte[] configXmlBytes) throws Exception {
     var transformerFactory = TransformerFactory.newInstance();
+    transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+    transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+    transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+    transformerFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+//    transformerFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+//    transformerFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+//    transformerFactory.setFeature("http://xml.org/sax/features/external-general-entities", false);
     var transformer = transformerFactory.newTransformer();
 
     var docBuilderFactory = DocumentBuilderFactory.newInstance();
     var docBuilder = docBuilderFactory.newDocumentBuilder();
+    docBuilder.setEntityResolver((publicId, systemId) -> {
+      System.out.println("Ignoring " + publicId + ", " + systemId);
+      return new InputSource(new StringReader(""));
+    });
     var document = docBuilder.parse(input);
 
     var resourceResolver = createResourceResolver();

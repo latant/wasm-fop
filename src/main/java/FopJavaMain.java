@@ -21,7 +21,7 @@ public class FopJavaMain {
 
       for (Path p : files) {
         if (p.toString().endsWith(".fo")) {
-          var outputPath = Path.of(p.toString().replace(".fo", "-java.pdf"));
+          var outputPath = Path.of(p.toString().replace(".fo", "-jvm.pdf"));
           if (outputPath.equals(p)) {
             throw new RuntimeException("Output path is the same as input path: " + outputPath);
           }
