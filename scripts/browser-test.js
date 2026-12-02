@@ -55,7 +55,7 @@ function serve(port) {
     const t = Date.now();
     await page.goto(pageUrl);
     await page.waitForFunction(() => window.__done === true, null, { timeout: 15 * 60 * 1000, polling: 500 });
-    const { results, fatal, ua } = await page.evaluate(() => ({ results: window.__results, fatal: window.__fatal, ua: navigator.userAgent }));
+    const { results, fatal, ua, errorCheck } = await page.evaluate(() => ({ results: window.__results, fatal: window.__fatal, ua: navigator.userAgent, errorCheck: window.__errorCheck }));
     await browser.close();
     fs.writeFileSync(path.join(root, `target/browser-${name}.log`), consoleLog.join('\n'));
     if (fatal) { console.log(`${name}: FATAL ${fatal}`); failed = true; continue; }
@@ -66,6 +66,8 @@ function serve(port) {
       fs.writeFileSync(path.join(examples, r.name.replace(/\.fo$/, `-${name}.pdf`)), Buffer.from(r.pdf, 'base64'));
     }
     console.log(`${name}: rendered ${ok}/${results.length} in ${Date.now() - t} ms (${ua})`);
+    if (!errorCheck || !errorCheck.ok) { console.log(`${name}: FAIL error reporting: ${JSON.stringify(errorCheck)}`); failed = true; }
+    else console.log(`${name}: error reporting ok (${errorCheck.message})`);
     const cmp = spawnSync(path.join(root, 'scripts/compare.sh'), { cwd: root, env: { ...process.env, W: name, OUT: `target/compare-${name}` }, encoding: 'utf8' });
     process.stdout.write(cmp.stdout.split('\n').filter((l) => !/ same +IDENTICAL$| DIFF +IDENTICAL$/.test(l)).join('\n'));
     if (cmp.status !== 0) failed = true;

@@ -11,6 +11,9 @@ OUT=target/agent-metadata
 rm -rf "$OUT"
 "$JAVA_HOME/bin/java" -agentlib:native-image-agent=config-output-dir="$OUT" \
   -Djava.awt.headless=true -cp "target/classes:$(cat target/cp.txt)" FopJavaMain
+# error/event paths (reflection + dynamic proxies of FOP event producers) are not reached by the examples
+"$JAVA_HOME/bin/java" -agentlib:native-image-agent=config-merge-dir="$OUT" \
+  -Djava.awt.headless=true -cp "target/classes:$(cat target/cp.txt)" FopErrorScenarios
 node -e '
 const fs = require("fs");
 const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));

@@ -45,6 +45,16 @@ try {
     window.__results.push(r);
   }
   log(`done: ${window.__results.filter((r) => r.ok).length}/${window.__results.length} ok`);
+  // error path: FopError with message and position must come through in every browser
+  fop.setFile('file:///broken.fo', new TextEncoder().encode('<?xml version="1.0"?>\n<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">\n<fo:flow flow-name="x"/></fo:root>'));
+  try {
+    fop.transform({ input: 'file:///broken.fo', config: 'file:///config.xconf' });
+    window.__errorCheck = { ok: false, reason: 'no error thrown' };
+  } catch (e) {
+    const ok = e.name === 'FopError' && e.line === 3 && /fo:flow/.test(e.message) && /ValidationException/.test(e.type);
+    window.__errorCheck = { ok, name: e.name, message: e.message, type: e.type, line: e.line };
+  }
+  log('error check: ' + JSON.stringify(window.__errorCheck));
 } catch (e) {
   window.__fatal = String(e && (e.stack || e)); log('FATAL ' + window.__fatal);
 }

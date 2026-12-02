@@ -664,7 +664,43 @@
       "type": "org.apache.fop.apps.FOPException"
     },
     {
+      "type": "org.apache.fop.event.PropertyExceptionFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.event.UnsupportedOperationExceptionFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.event.ValidationExceptionFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.apache.fop.fo.FOElementMapping",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.fo.FONode$GatherContextInfoFunction",
       "methods": [
         {
           "name": "<init>",
@@ -748,6 +784,15 @@
       ]
     },
     {
+      "type": "org.apache.fop.fo.pagination.PageProductionException$PageProductionExceptionFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.apache.fop.fonts.FontTriplet"
     },
     {
@@ -806,6 +851,15 @@
     },
     {
       "type": "org.apache.fop.image.loader.batik.PreloaderWMF",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.layoutmgr.LayoutException$LayoutExceptionFactory",
       "methods": [
         {
           "name": "<init>",
@@ -1276,6 +1330,69 @@
           "parameterTypes": [
             "org.apache.fop.fonts.FontInfo"
           ]
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.ChoiceFieldPart$Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.EqualsFieldPart$Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.GlyphNameFieldPart$Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.HexFieldPart$Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.IfFieldPart$Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.LocatorFormatter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.apache.fop.util.text.LookupFieldPartFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
         }
       ]
     },
@@ -2349,6 +2466,9 @@
       "glob": "META-INF/services/org.apache.commons.logging.LogFactory"
     },
     {
+      "glob": "META-INF/services/org.apache.fop.events.EventExceptionManager$ExceptionFactory"
+    },
+    {
       "glob": "META-INF/services/org.apache.fop.fo.ElementMapping"
     },
     {
@@ -2368,6 +2488,15 @@
     },
     {
       "glob": "META-INF/services/org.apache.fop.util.ContentHandlerFactory"
+    },
+    {
+      "glob": "META-INF/services/org.apache.fop.utils.text.AdvancedMessageFormat$Function"
+    },
+    {
+      "glob": "META-INF/services/org.apache.fop.utils.text.AdvancedMessageFormat$ObjectFormatter"
+    },
+    {
+      "glob": "META-INF/services/org.apache.fop.utils.text.AdvancedMessageFormat$PartFactory"
     },
     {
       "glob": "META-INF/services/org.apache.xmlgraphics.image.loader.spi.ImageConverter"
@@ -2415,19 +2544,73 @@
       "glob": "org/apache/batik/util/resources/XMLResourceDescriptor.properties"
     },
     {
+      "glob": "org/apache/fop/ResourceEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/ResourceEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/ResourceEventProducer_en_HU.xml"
+    },
+    {
       "glob": "org/apache/fop/event-model.xml"
+    },
+    {
+      "glob": "org/apache/fop/fo/FOValidationEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/fo/FOValidationEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/fo/FOValidationEventProducer_en_HU.xml"
     },
     {
       "glob": "org/apache/fop/fo/event-model.xml"
     },
     {
+      "glob": "org/apache/fop/fo/flow/table/TableEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/fo/flow/table/TableEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/fo/flow/table/TableEventProducer_en_HU.xml"
+    },
+    {
       "glob": "org/apache/fop/fo/flow/table/event-model.xml"
+    },
+    {
+      "glob": "org/apache/fop/fonts/FontEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/fonts/FontEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/fonts/FontEventProducer_en_HU.xml"
     },
     {
       "glob": "org/apache/fop/fonts/event-model.xml"
     },
     {
+      "glob": "org/apache/fop/layoutmgr/BlockLevelEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/layoutmgr/BlockLevelEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/layoutmgr/BlockLevelEventProducer_en_HU.xml"
+    },
+    {
       "glob": "org/apache/fop/layoutmgr/event-model.xml"
+    },
+    {
+      "glob": "org/apache/fop/layoutmgr/inline/InlineLevelEventProducer.xml"
+    },
+    {
+      "glob": "org/apache/fop/layoutmgr/inline/InlineLevelEventProducer_en.xml"
+    },
+    {
+      "glob": "org/apache/fop/layoutmgr/inline/InlineLevelEventProducer_en_HU.xml"
     },
     {
       "glob": "org/apache/fop/layoutmgr/inline/event-model.xml"

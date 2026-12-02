@@ -29,14 +29,27 @@ raw = raw.slice(0, bootstrap);
 
 // One factory body, emitted as CommonJS (Node) and as an ES module (browsers, bundlers).
 const factory = (defaultWasmPath) => `
+/** Error thrown by wasm-fop. type/causes describe the Java exception chain; events are FOP's warnings/errors. */
+class FopError extends Error {
+  constructor(message, details = {}) {
+    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    this.name = 'FopError';
+    this.type = details.type ?? null;          // most specific Java exception class
+    this.line = details.line > 0 ? details.line : null;
+    this.column = details.column > 0 ? details.column : null;
+    this.causes = details.causes ?? [];        // [{ type, message }], outermost first
+    this.events = details.events ?? [];        // [{ severity, id, message, cause }]
+  }
+}
+
 async function createFop(options = {}) {
-let FOP_RESULT, FOP_FILE_SETTER, FOP_FILE_REMOVER, FOP_FILES_CLEARER, FOP_TRANSFORMER;
+let FOP_RESULT, FOP_ERROR, FOP_EVENTS, FOP_FILE_SETTER, FOP_FILE_REMOVER, FOP_FILES_CLEARER, FOP_TRANSFORMER,
+  FOP_LOG_LEVEL_SETTER;
 ` + raw + `
 const config = new GraalVM.Config();
 const wasmPath = options.wasmPath ?? ${defaultWasmPath};
 if (wasmPath) config.wasm_path = String(wasmPath);
 const vm = await GraalVM.run([], config);
-
 
 // Bytes cross the boundary as Latin-1 strings (1 char = 1 byte). Do NOT use TextDecoder('iso-8859-1'):
 // per the WHATWG Encoding spec that label means windows-1252 and corrupts bytes 0x80-0x9F.
@@ -51,29 +64,80 @@ function latin1ToBytes(s) {
   return out;
 }
 
-return {
+/** Call into Java; Java reports failures via FOP_ERROR (JSON), anything else (wasm trap, OOM) is wrapped. */
+function call(what, fn, events = []) {
+  FOP_ERROR = undefined;
+  try {
+    fn();
+  } catch (e) {
+    throw new FopError(\`\${what} failed: internal error: \${e && e.message || e}\`, { cause: e, events });
+  }
+  if (FOP_ERROR !== undefined) {
+    const info = JSON.parse(FOP_ERROR);
+    FOP_ERROR = undefined;
+    throw new FopError(info.message, { ...info, events });
+  }
+}
+const requireString = (name, v) => {
+  if (typeof v !== 'string' || v === '') throw new TypeError(\`\${name} must be a non-empty string (a URI like file:///doc.fo)\`);
+};
+
+const fop = {
   vm,
+  FopError,
   /** Register a resource (FO input, config, font, image) under a URI, e.g. file:///graphics/logo.png */
-  setFile(uri, bytes) { FOP_FILE_SETTER({ name: uri, content: bytesToLatin1(bytes) }); },
-  removeFile(uri) { FOP_FILE_REMOVER(uri); },
-  clearFiles() { FOP_FILES_CLEARER(); },
-  /** Render. opts = { input: uri of .fo, config: uri of fop.xconf }. Returns the PDF as Uint8Array. */
+  setFile(uri, bytes) {
+    requireString('uri', uri);
+    if (!(bytes instanceof Uint8Array)) throw new TypeError('bytes must be a Uint8Array');
+    call('setFile', () => FOP_FILE_SETTER({ name: uri, content: bytesToLatin1(bytes) }));
+  },
+  removeFile(uri) { requireString('uri', uri); call('removeFile', () => FOP_FILE_REMOVER(uri)); },
+  clearFiles() { call('clearFiles', () => FOP_FILES_CLEARER()); },
+  /** Java-side console logging: 'off' (default), 'error', 'warn', 'info', 'debug' (also prints stack traces). */
+  setLogLevel(level) { requireString('level', level); call('setLogLevel', () => FOP_LOG_LEVEL_SETTER(level)); },
+  /**
+   * Render to PDF. opts = { input, config, onEvent?, failOnError? }.
+   *  input/config: URIs registered with setFile.
+   *  onEvent(event): called for each FOP warning/error ({ severity: 'WARN'|'ERROR'|'FATAL', id, message, line, column, cause }).
+   *  failOnError: throw a FopError if FOP reported any ERROR/FATAL event (e.g. a missing image) instead of
+   *               returning a PDF that silently lacks that content.
+   * Returns the PDF as Uint8Array; throws FopError on failure.
+   */
   transform(opts) {
+    if (opts === null || typeof opts !== 'object') throw new TypeError('transform expects { input, config }');
+    const { input, config: configUri, onEvent, failOnError = false } = opts;
+    requireString('input', input);
+    requireString('config', configUri);
     FOP_RESULT = undefined;
-    FOP_TRANSFORMER(opts);
+    FOP_EVENTS = undefined;
+    let error;
+    try {
+      call('transform', () => FOP_TRANSFORMER({ input, config: configUri }));
+    } catch (e) {
+      error = e;
+    }
+    const events = FOP_EVENTS !== undefined ? JSON.parse(FOP_EVENTS) : [];
     const result = FOP_RESULT;
-    FOP_RESULT = undefined;
-    if (typeof result !== 'string') throw new Error('FOP transform failed (see stderr for the Java stack trace)');
+    FOP_RESULT = FOP_EVENTS = undefined;
+    if (typeof onEvent === 'function') for (const ev of events) onEvent(ev);
+    if (error) { error.events = events; throw error; }
+    const errors = events.filter((ev) => ev.severity === 'ERROR' || ev.severity === 'FATAL');
+    if (failOnError && errors.length) {
+      throw new FopError(errors.map((ev) => ev.message).join('\\n'), { type: 'event:' + errors[0].id, line: errors[0].line, column: errors[0].column, events });
+    }
+    if (typeof result !== 'string') throw new FopError('transform produced no output', { events });
     return latin1ToBytes(result);
   },
 };
-};
+if (options.logLevel) fop.setLogLevel(options.logLevel);
+return fop;
+}
 `;
 
 mkdirSync('dist', { recursive: true });
 // Node: the loader finds <this file>.wasm via __filename. Browser: wasm URL relative to the module (import.meta.url),
 // because document.currentScript is gone by the time the async factory runs.
-writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\n');
-writeFileSync('dist/fop.mjs', factory("new URL('./fop.js.wasm', import.meta.url).href") + 'export default createFop;\n');
+writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\nmodule.exports.FopError = FopError;\n');
+writeFileSync('dist/fop.mjs', factory("new URL('./fop.js.wasm', import.meta.url).href") + 'export default createFop;\nexport { createFop, FopError };\n');
 copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
 console.log('wrote dist/fop.js (CommonJS), dist/fop.mjs (ES module), dist/fop.js.wasm');
