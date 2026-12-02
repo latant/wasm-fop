@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wasm-fop playground: Apache FOP in your browser</title>
+  <meta name="description" content="Edit XSL-FO and render PDF with Apache FOP 2.11 compiled to WebAssembly, entirely in the browser.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="playground">
+  <header class="topbar">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="22" height="22"> wasm-fop</a>
+    <span class="tagline">Apache FOP 2.11 → WebAssembly. XSL-FO to PDF, rendered in your browser.</span>
+    <nav>
+      <a href="./" aria-current="page">Playground</a>
+      <a href="docs.html">Documentation</a>
+      <a href="https://xmlgraphics.apache.org/fop/2.11/" target="_blank" rel="noopener">Apache FOP docs ↗</a>
+      <a href="https://github.com/latant/wasm-fop" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main class="split">
+    <section class="pane editor-pane" id="editorPane" aria-label="Editor">
+      <div class="toolbar">
+        <label class="sr-only" for="exampleSelect">Load example</label>
+        <select id="exampleSelect" title="Load an example document (replaces the workspace)">
+          <option value="">Examples…</option>
+        </select>
+        <button id="importBtn" type="button" title="Import .fo, fonts, images, config (or drop files here)">Import files</button>
+        <input id="importInput" type="file" multiple hidden>
+        <button id="newBtn" type="button" title="Create a new file">New file</button>
+        <span class="spacer"></span>
+        <span class="hint">Drop files to import</span>
+      </div>
+      <div class="workspace">
+        <ul id="fileList" class="file-list" aria-label="Workspace files"></ul>
+        <div class="editor-wrap">
+          <div id="editor" class="editor"></div>
+          <div id="binaryView" class="binary-view" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane preview-pane" aria-label="PDF preview">
+      <div class="toolbar">
+        <button id="renderBtn" type="button" class="primary" disabled title="Render the main document (Ctrl/Cmd+Enter)">▶ Render</button>
+        <span id="mainDoc" class="main-doc"></span>
+        <span class="spacer"></span>
+        <span id="status" class="status" role="status">Loading engine (33 MB, cached after the first visit)…</span>
+        <a id="openBtn" class="button" hidden target="_blank" rel="noopener" title="Open in the browser's own PDF viewer">Open</a>
+        <a id="downloadBtn" class="button" hidden download="document.pdf">Download PDF</a>
+      </div>
+      <div class="preview">
+        <div id="pages" class="pages" aria-label="Rendered PDF pages"></div>
+        <div id="previewPlaceholder" class="placeholder">The PDF appears here. Rendering happens in your browser. Nothing is uploaded.</div>
+      </div>
+      <details id="messages" class="messages">
+        <summary>Messages <span id="messageCount" class="count">0</span></summary>
+        <ul id="messageList"></ul>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

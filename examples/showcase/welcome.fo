@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Welcome to wasm-fop: Apache FOP 2.11 running as WebAssembly in your browser.
+  Edit this XSL-FO document and press Render (Ctrl/Cmd+Enter). Nothing is sent to a server.
+  Resources (fonts, images, config) are files in the workspace on the left; reference them by URI,
+  e.g. file:///graphics/fop.jpg. The config is file:///config.xconf.
+-->
+<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format" xmlns:svg="http://www.w3.org/2000/svg">
+  <fo:layout-master-set>
+    <fo:simple-page-master master-name="A4" page-height="29.7cm" page-width="21cm"
+        margin-top="1.5cm" margin-bottom="1.5cm" margin-left="2cm" margin-right="2cm">
+      <fo:region-body margin-top="1.5cm" margin-bottom="1.5cm"/>
+      <fo:region-before extent="1cm"/>
+      <fo:region-after extent="1cm"/>
+    </fo:simple-page-master>
+  </fo:layout-master-set>
+
+  <fo:page-sequence master-reference="A4">
+    <fo:static-content flow-name="xsl-region-before">
+      <fo:block font-family="Roboto" font-size="9pt" color="#666666" text-align="end"
+          border-bottom="0.5pt solid #cccccc">wasm-fop showcase</fo:block>
+    </fo:static-content>
+    <fo:static-content flow-name="xsl-region-after">
+      <fo:block font-family="Roboto" font-size="9pt" color="#666666" text-align="center">
+        Page <fo:page-number/> of <fo:page-number-citation ref-id="end"/>
+      </fo:block>
+    </fo:static-content>
+
+    <fo:flow flow-name="xsl-region-body" font-family="Roboto" font-size="11pt" line-height="1.4">
+      <fo:block font-size="24pt" color="#1f4e79" space-after="4pt">Hello from WebAssembly</fo:block>
+      <fo:block font-size="12pt" color="#555555" space-after="14pt">
+        This PDF was laid out by Apache FOP 2.11, compiled to WebAssembly with GraalVM, inside your browser.
+      </fo:block>
+
+      <fo:block space-after="10pt" text-align="justify">
+        XSL-FO describes paged documents: page masters, regions, flows, blocks, tables and lists. FOP turns them
+        into PDF with Knuth line breaking, keeps and breaks, footnotes<fo:footnote>
+          <fo:inline baseline-shift="super" font-size="7pt">1</fo:inline>
+          <fo:footnote-body>
+            <fo:block font-size="8pt"><fo:inline baseline-shift="super" font-size="6pt">1</fo:inline>
+              Footnotes are placed at the bottom of the page automatically.</fo:block>
+          </fo:footnote-body>
+        </fo:footnote> and embedded TrueType fonts such as Roboto, which this document uses.
+      </fo:block>
+
+      <fo:table table-layout="fixed" width="100%" border="0.5pt solid #999999" space-after="12pt">
+        <fo:table-column column-width="40%"/>
+        <fo:table-column column-width="20%"/>
+        <fo:table-column column-width="40%"/>
+        <fo:table-header background-color="#1f4e79" color="white">
+          <fo:table-row>
+            <fo:table-cell padding="4pt"><fo:block>Feature</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>Status</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>Notes</fo:block></fo:table-cell>
+          </fo:table-row>
+        </fo:table-header>
+        <fo:table-body>
+          <fo:table-row background-color="#f2f6fa">
+            <fo:table-cell padding="4pt"><fo:block>Layout engine</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>FOP 2.11</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>unmodified</fo:block></fo:table-cell>
+          </fo:table-row>
+          <fo:table-row>
+            <fo:table-cell padding="4pt"><fo:block>Fonts and images</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>embedded</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>supplied as files, no network</fo:block></fo:table-cell>
+          </fo:table-row>
+          <fo:table-row background-color="#f2f6fa">
+            <fo:table-cell padding="4pt"><fo:block>Output</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>PDF</fo:block></fo:table-cell>
+            <fo:table-cell padding="4pt"><fo:block>identical to FOP on the JVM</fo:block></fo:table-cell>
+          </fo:table-row>
+        </fo:table-body>
+      </fo:table>
+
+      <fo:list-block provisional-distance-between-starts="14pt" space-after="12pt">
+        <fo:list-item>
+          <fo:list-item-label end-indent="label-end()"><fo:block>•</fo:block></fo:list-item-label>
+          <fo:list-item-body start-indent="body-start()">
+            <fo:block>Load an example from the menu, or import your own .fo, fonts and images.</fo:block>
+          </fo:list-item-body>
+        </fo:list-item>
+        <fo:list-item>
+          <fo:list-item-label end-indent="label-end()"><fo:block>•</fo:block></fo:list-item-label>
+          <fo:list-item-body start-indent="body-start()">
+            <fo:block>Errors and FOP warnings appear below the preview, with line numbers.</fo:block>
+          </fo:list-item-body>
+        </fo:list-item>
+      </fo:list-block>
+
+      <fo:block space-after="12pt">
+        <fo:external-graphic src="file:///graphics/fop.jpg" content-height="1.2cm"/>
+        <fo:instream-foreign-object>
+          <svg:svg width="140" height="34" viewBox="0 0 140 34">
+            <svg:rect x="1" y="1" width="138" height="32" rx="8" fill="#e8f0f8" stroke="#1f4e79"/>
+            <svg:circle cx="18" cy="17" r="9" fill="#1f4e79"/>
+            <svg:text x="34" y="22" font-family="Helvetica" font-size="13" fill="#1f4e79">inline SVG</svg:text>
+          </svg:svg>
+        </fo:instream-foreign-object>
+      </fo:block>
+
+      <fo:block>
+        Source and documentation:
+        <fo:basic-link external-destination="url('https://github.com/latant/wasm-fop')" color="#1f4e79"
+            text-decoration="underline">github.com/latant/wasm-fop</fo:basic-link>
+      </fo:block>
+      <fo:block id="end"/>
+    </fo:flow>
+  </fo:page-sequence>
+</fo:root>

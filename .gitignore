@@ -9,3 +9,4 @@ fop.js
 fop.js.wasm
 fop.js.wat
 .pnpm-store/
+site/dist/

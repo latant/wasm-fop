@@ -11,7 +11,10 @@
     "compare": "./scripts/compare.sh",
     "test:browser": "node scripts/browser-test.js",
     "serve": "node scripts/browser-test.js --serve",
-    "verify": "./scripts/verify.sh"
+    "verify": "./scripts/verify.sh",
+    "site": "node scripts/build-site.js",
+    "site:serve": "node scripts/serve-static.js site/dist 8090",
+    "test:site": "node scripts/site-test.js"
   },
   "author": "",
   "license": "Apache-2.0",
@@ -22,6 +25,9 @@
     "node": ">=22"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "monaco-editor": "0.58.0",
+    "pdfjs-dist": "6.5.438",
     "playwright": "^1.65.2"
   },
   "packageManager": "pnpm@10.28.2"

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wasm-fop documentation</title>
+  <meta name="description" content="How to use wasm-fop: Apache FOP 2.11 compiled to WebAssembly for Node and browsers.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="22" height="22"> wasm-fop</a>
+    <span class="tagline">Apache FOP 2.11 → WebAssembly. XSL-FO to PDF, rendered in your browser.</span>
+    <nav>
+      <a href="./">Playground</a>
+      <a href="docs.html" aria-current="page">Documentation</a>
+      <a href="https://xmlgraphics.apache.org/fop/2.11/" target="_blank" rel="noopener">Apache FOP docs ↗</a>
+      <a href="https://github.com/latant/wasm-fop" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main class="docs">
+    <h1>wasm-fop documentation</h1>
+    <p><strong>wasm-fop</strong> is <a href="https://xmlgraphics.apache.org/fop/" target="_blank" rel="noopener">Apache FOP</a> 2.11,
+      the XSL-FO formatter, compiled to WebAssembly with GraalVM Web Image. It turns XSL-FO documents into PDF in Node
+      or in the browser, with no JVM and no server. The layout engine is FOP's own code, unmodified, and the output
+      looks the same as FOP on the JVM (pixel-identical on all test documents). Source, build instructions and
+      verification: <a href="https://github.com/latant/wasm-fop" target="_blank" rel="noopener">github.com/latant/wasm-fop</a>.</p>
+
+    <nav class="toc">
+      <strong>Contents</strong>
+      <ol>
+        <li><a href="#quick-start">Quick start</a></li>
+        <li><a href="#resources">Files, URIs and the configuration</a></li>
+        <li><a href="#api">API reference</a></li>
+        <li><a href="#errors">Errors and events</a></li>
+        <li><a href="#playground">Using the playground</a></li>
+        <li><a href="#constraints">Differences from FOP on the JVM</a></li>
+        <li><a href="#fop-docs">Apache FOP and XSL-FO documentation</a></li>
+      </ol>
+    </nav>
+
+    <h2 id="quick-start">1. Quick start</h2>
+    <p>Build the engine from the repository (<code>npm run build</code>, see the
+      <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>). You get
+      <code>dist/fop.js</code> (CommonJS, Node), <code>dist/fop.mjs</code> (ES module, browsers and bundlers) and
+      <code>dist/fop.js.wasm</code> (about 33 MB, about 8 MB with brotli).</p>
+    <h3>Browser</h3>
+<pre><code>&lt;script type="module"&gt;
+  import createFop from './fop.mjs';            // fop.js.wasm is loaded from the same directory
+  const fop = await createFop();                 // or createFop({ wasmPath: '/assets/fop.js.wasm' })
+  const bytes = async (url) =&gt; new Uint8Array(await (await fetch(url)).arrayBuffer());
+
+  fop.setFile('file:///config.xconf', await bytes('config.xconf'));
+  fop.setFile('file:///Roboto.ttf',   await bytes('Roboto.ttf'));
+  fop.setFile('file:///doc.fo',       await bytes('doc.fo'));
+
+  const pdf = fop.transform({ input: 'file:///doc.fo', config: 'file:///config.xconf' });  // Uint8Array
+  window.open(URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })));
+&lt;/script&gt;</code></pre>
+    <p>Rendering is synchronous and blocks the thread it runs on. In a web page, run the engine in a
+      <code>Worker</code> (module worker) the way this playground does
+      (<a href="https://github.com/latant/wasm-fop/blob/main/site/src/fop-worker.js" target="_blank" rel="noopener">fop-worker.js</a>).
+      Browsers need WasmGC and Wasm exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+. Serve
+      <code>.wasm</code> as <code>application/wasm</code>.</p>
+    <h3>Node (22 or later)</h3>
+<pre><code>const fs = require('fs');
+const createFop = require('./dist/fop.js');
+
+const fop = await createFop();
+fop.setFile('file:///config.xconf', fs.readFileSync('config.xconf'));
+fop.setFile('file:///Roboto.ttf', fs.readFileSync('Roboto.ttf'));
+fop.setFile('file:///doc.fo', fs.readFileSync('doc.fo'));
+fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'file:///config.xconf' }));</code></pre>
+
+    <h2 id="resources">2. Files, URIs and the configuration</h2>
+    <p>wasm-fop never reads the file system or the network. Every resource is <em>embedded</em>: you register its
+      bytes under a URI with <code>setFile</code>, and FOP resolves every reference against these registered files:
+      the input document, the configuration, fonts (<code>embed-url</code>), images (<code>external-graphic src</code>),
+      SVG files and hyphenation files. A URI that isn't registered gives an error or event, and nothing is fetched.</p>
+    <ul>
+      <li>Use absolute <code>file:///</code> URIs, for example <code>src="file:///graphics/logo.png"</code>.
+        Relative references resolve against <code>file:///</code> (the config's <code>&lt;base&gt;</code>).</li>
+      <li>XML is structure only. External DTDs, schemas, stylesheets and entities are never loaded. Each ignored
+        entity is reported as a warning event. The input must already be XSL-FO; run any XSLT before calling
+        wasm-fop.</li>
+      <li>No system fonts are available. Fonts must be listed in the configuration and registered as files. The
+        14 standard PDF fonts (Helvetica, Times, Courier, Symbol, ZapfDingbats) work as non-embedded fonts.</li>
+    </ul>
+    <p>A minimal configuration (<a href="https://xmlgraphics.apache.org/fop/2.11/configuration.html" target="_blank" rel="noopener">FOP configuration reference</a>,
+      <a href="https://xmlgraphics.apache.org/fop/2.11/fonts.html" target="_blank" rel="noopener">fonts</a>):</p>
+<pre><code>&lt;fop version="1.0"&gt;
+  &lt;base&gt;file:///&lt;/base&gt;
+  &lt;font-base&gt;file:///&lt;/font-base&gt;
+  &lt;use-cache&gt;false&lt;/use-cache&gt;
+  &lt;renderers&gt;
+    &lt;renderer mime="application/pdf"&gt;
+      &lt;disable-srgb-colorspace&gt;true&lt;/disable-srgb-colorspace&gt;
+      &lt;filterList&gt;&lt;value&gt;null&lt;/value&gt;&lt;/filterList&gt;   &lt;!-- no stream compression in the wasm build yet --&gt;
+      &lt;fonts&gt;
+        &lt;font embed-url="file:///Roboto.ttf" kerning="yes" embedAsType="truetype"&gt;
+          &lt;font-triplet name="Roboto" style="normal" weight="normal"/&gt;
+        &lt;/font&gt;
+      &lt;/fonts&gt;
+    &lt;/renderer&gt;
+  &lt;/renderers&gt;
+&lt;/fop&gt;</code></pre>
+    <p>Bold and italic need their own font files and <code>font-triplet</code>s. Otherwise FOP substitutes the regular
+      face and reports a <code>fontSubstituted</code> warning.</p>
+
+    <h2 id="api">3. API reference</h2>
+    <table>
+      <tr><th>Call</th><th>Description</th></tr>
+      <tr><td><code>await createFop(options?)</code></td><td>Loads and instantiates the engine (about 0.4 s after download). Options:
+        <code>wasmPath</code> (URL/path of <code>fop.js.wasm</code>) and <code>logLevel</code> (see <code>setLogLevel</code>).
+        Create one instance per worker and reuse it.</td></tr>
+      <tr><td><code>fop.setFile(uri, bytes)</code></td><td>Registers or replaces a resource. <code>bytes</code> is a <code>Uint8Array</code>.</td></tr>
+      <tr><td><code>fop.removeFile(uri)</code>, <code>fop.clearFiles()</code></td><td>Removes one or all registered resources.</td></tr>
+      <tr><td><code>fop.transform({ input, config, onEvent?, failOnError? })</code></td><td>Renders <code>input</code> (URI of the .fo) with
+        the configuration at <code>config</code>. Returns the PDF as <code>Uint8Array</code> and throws <code>FopError</code> on failure.
+        <code>onEvent(event)</code> receives FOP's warnings and errors. With <code>failOnError: true</code>, any error event
+        throws instead of returning a PDF with content missing.</td></tr>
+      <tr><td><code>fop.setLogLevel(level)</code></td><td>Java console logging: <code>'off'</code> (default), <code>'error'</code>,
+        <code>'warn'</code>, <code>'info'</code>, <code>'debug'</code> (also prints Java stack traces).</td></tr>
+      <tr><td><code>FopError</code></td><td>Exported class (<code>import createFop, { FopError } from './fop.mjs'</code>;
+        <code>require('./fop.js').FopError</code>).</td></tr>
+    </table>
+
+    <h2 id="errors">4. Errors and events</h2>
+<pre><code>try {
+  const pdf = fop.transform({
+    input: 'file:///doc.fo', config: 'file:///config.xconf',
+    onEvent: (ev) =&gt; console.warn(ev.severity, ev.message, ev.line),
+    failOnError: true,
+  });
+} catch (e) {
+  if (e instanceof FopError) {
+    e.message;  // 'file:///doc.fo:12:7: "fo:flow" is not a valid child of "fo:root"! (See position 12:7)'
+    e.type;     // 'org.apache.fop.fo.ValidationException'
+    e.line;     // 12      e.column: 7
+    e.causes;   // [{ type, message }, ...]  Java cause chain, outermost first
+    e.events;   // FOP events up to the failure
+  }
+}</code></pre>
+    <ul>
+      <li><strong>Errors</strong> stop rendering: malformed XML (parser message with line and column), invalid FO structure,
+        unregistered input or config, and internal errors. Bad arguments throw <code>TypeError</code>. The instance stays
+        usable afterwards.</li>
+      <li><strong>Events</strong> are problems FOP reports while it carries on, exactly as on the JVM:
+        <code>{ severity: 'WARN' | 'ERROR' | 'FATAL', id, message, line, column, cause }</code>, for example
+        <code>org.apache.fop.ResourceEventProducer.imageNotFound</code> (missing image),
+        <code>org.apache.fop.fonts.FontEventProducer.fontSubstituted</code>, content overflowing its container, and
+        <code>xml.externalEntityIgnored</code>. See <a href="https://xmlgraphics.apache.org/fop/2.11/events.html" target="_blank" rel="noopener">FOP events</a>.</li>
+    </ul>
+
+    <h2 id="playground">5. Using the playground</h2>
+    <ul>
+      <li>The <strong>workspace</strong> on the left is the set of registered files. Each file's URI is
+        <code>file:///</code> plus its name, for example <code>file:///graphics/fop.jpg</code>. The document marked
+        <em>main</em> is rendered, together with <code>file:///config.xconf</code>.</li>
+      <li><strong>Examples…</strong> loads one of the documents from FOP's own examples (plus a showcase), with the
+        shared config, the Roboto font and the example images. Your current workspace is replaced.</li>
+      <li><strong>Import files</strong> (or drag and drop) adds your own <code>.fo</code>, fonts, images or config.
+        An imported <code>logo.png</code> is available as <code>file:///logo.png</code>. To use your own font,
+        import the <code>.ttf</code> and add a <code>&lt;font&gt;</code> entry to <code>config.xconf</code>.</li>
+      <li><strong>Render</strong> (Ctrl/Cmd+Enter) runs FOP in a Web Worker. The PDF appears on the right, drawn with
+        <a href="https://mozilla.github.io/pdf.js/" target="_blank" rel="noopener">pdf.js</a> so it looks the same in every
+        browser. <strong>Open</strong> shows it in your browser's own viewer, and <strong>Download PDF</strong> saves it. Errors and warnings are listed under the preview. Click a line number to jump to it; the
+        same messages are also marked in the editor.</li>
+      <li>Non-UTF-8 documents (many FOP examples are ISO-8859-1) are decoded using their XML declaration. Once you
+        edit one, it is sent to FOP as UTF-8, with the declaration updated to match.</li>
+      <li>Everything happens locally in your browser. No file leaves your machine, and your edits are not saved.</li>
+    </ul>
+
+    <h2 id="constraints">6. Differences from FOP on the JVM</h2>
+    <table>
+      <tr><th>Area</th><th>wasm-fop</th></tr>
+      <tr><td>Input</td><td>XSL-FO only: no XSLT, no external DTD or entities, no file or network access. All resources come through <code>setFile</code>.</td></tr>
+      <tr><td>Output</td><td>PDF only. Bitmap and print renderers need Java2D rasterization or AWT.</td></tr>
+      <tr><td>Compression</td><td>PDF streams are not compressed yet, so files are larger than with stock FOP.</td></tr>
+      <tr><td>Colour</td><td>No sRGB output intent in the default config. Images keep their ICC profiles. Converting between ICC profiles is not supported.</td></tr>
+      <tr><td>Fonts</td><td>Only configured, embedded fonts (TrueType/OpenType, including CID) and the 14 standard PDF fonts. No system fonts.</td></tr>
+      <tr><td>Hyphenation</td><td>No patterns are bundled. That is the same as stock FOP, whose patterns (OFFO) are a separate download.</td></tr>
+      <tr><td>Rasterizing features</td><td>Anything FOP would rasterize with Java2D (bitmap fallbacks for SVG filters) throws an error.</td></tr>
+      <tr><td>Threads</td><td>Single-threaded. A render blocks its thread, so use Web Workers for parallel work.</td></tr>
+      <tr><td>Dates</td><td>PDF creation dates are written in UTC.</td></tr>
+    </table>
+    <p>The full list, with reasons, is in the
+      <a href="https://github.com/latant/wasm-fop#constraints-compared-to-full-apache-fop-jvm" target="_blank" rel="noopener">README</a>.</p>
+
+    <h2 id="fop-docs">7. Apache FOP and XSL-FO documentation</h2>
+    <p>wasm-fop accepts the same XSL-FO as Apache FOP 2.11, so FOP's documentation applies:</p>
+    <ul>
+      <li><a href="https://xmlgraphics.apache.org/fop/2.11/" target="_blank" rel="noopener">Apache FOP 2.11 documentation</a></li>
+      <li><a href="https://xmlgraphics.apache.org/fop/compliance.html" target="_blank" rel="noopener">FOP compliance page</a>: which XSL-FO elements and properties FOP supports</li>
+      <li><a href="https://xmlgraphics.apache.org/fop/fo.html" target="_blank" rel="noopener">XSL-FO introduction and resources</a></li>
+      <li><a href="https://xmlgraphics.apache.org/fop/2.11/configuration.html" target="_blank" rel="noopener">Configuration</a>,
+        <a href="https://xmlgraphics.apache.org/fop/2.11/fonts.html" target="_blank" rel="noopener">fonts</a>,
+        <a href="https://xmlgraphics.apache.org/fop/2.11/graphics.html" target="_blank" rel="noopener">graphics</a>,
+        <a href="https://xmlgraphics.apache.org/fop/2.11/events.html" target="_blank" rel="noopener">events</a></li>
+      <li><a href="https://www.w3.org/TR/xsl11/" target="_blank" rel="noopener">W3C XSL 1.1 specification</a> (XSL-FO)</li>
+    </ul>
+  </main>
+</body>
+</html>

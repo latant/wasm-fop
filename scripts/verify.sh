@@ -6,6 +6,7 @@
 #   4. JVM reference      every examples/**/*.fo with stock FOP on the JVM → *-jvm.pdf
 #   5. Node (wasm)        same documents with dist/fop.js → *-js.pdf, pixel-compared with the JVM output
 #   6. browsers (wasm)    same documents in Chromium, Firefox, WebKit with dist/fop.mjs, pixel-compared, + error check
+#   7. showcase site      site/dist built and driven in the 3 browsers: preview, all examples (pixel-compared), errors, import, docs
 # The criterion is the *look*: any differing pixel (Ghostscript render, DPI=150 default), page-count mismatch,
 # missing output or render failure fails. Byte differences are only reported (STRICT_BYTES=1 to enforce).
 set -euo pipefail
@@ -31,5 +32,6 @@ step "API tests (wasm)"; node --test test/api.test.js 2>&1 | grep -E '^(✖|ℹ 
 step "JVM reference";   "$JAVA_HOME/bin/java" -Duser.timezone=UTC -Djava.awt.headless=true -cp "target/classes:$(cat target/cp.txt)" FopJavaMain | grep -E '^(FAIL|OK)' | grep -c '^OK' | sed 's/$/ documents rendered on the JVM/'
 step "Node (wasm)";     node test.js | grep -E '^FAIL' || true; W=js OUT=target/compare-node ./scripts/compare.sh | grep -vE ' (same|DIFF) +IDENTICAL$'
 step "browsers (wasm)"; node scripts/browser-test.js ${BROWSERS:-chromium firefox webkit}
+step "showcase site";  node scripts/site-test.js ${BROWSERS:-chromium firefox webkit}
 
-step "VERIFIED: all documents render and look identical to the JVM in Node and all browsers"
+step "VERIFIED: all documents render and look identical to the JVM in Node, all browsers and the showcase site"
