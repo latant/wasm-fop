@@ -1,18 +1,6 @@
 {
   "reflection": [
     {
-      "type": "com.intellij.rt.execution.application.AppMainV2$Agent",
-      "methods": [
-        {
-          "name": "premain",
-          "parameterTypes": [
-            "java.lang.String",
-            "java.lang.instrument.Instrumentation"
-          ]
-        }
-      ]
-    },
-    {
       "type": "com.sun.org.apache.xalan.internal.xsltc.trax.TransformerFactoryImpl",
       "methods": [
         {
@@ -2529,39 +2517,6 @@
         },
         {
           "name": "region"
-        }
-      ]
-    },
-    {
-      "type": "sun.launcher.LauncherHelper",
-      "jniAccessible": true,
-      "fields": [
-        {
-          "name": "isStaticMain"
-        },
-        {
-          "name": "noArgMain"
-        }
-      ],
-      "methods": [
-        {
-          "name": "checkAndLoadMain",
-          "parameterTypes": [
-            "boolean",
-            "int",
-            "java.lang.String"
-          ]
-        },
-        {
-          "name": "getApplicationClass",
-          "parameterTypes": []
-        },
-        {
-          "name": "makePlatformString",
-          "parameterTypes": [
-            "boolean",
-            "byte[]"
-          ]
         }
       ]
     },
