@@ -1,6 +1,10 @@
 target/
-fop.js.wasm
-fop.js.wat
 node_modules
 *.pdf
 graalvm-agent-output
+dist/
+svm_err_*.md
+.DS_Store
+fop.js
+fop.js.wasm
+fop.js.wat

@@ -1,24 +1,45 @@
 #!/usr/bin/env bash
-# Pixel-compare every examples/**/X-jvm.pdf against X-js.pdf.
-# Renders both with Ghostscript at $DPI and counts differing pixels per page (ImageMagick AE).
+# Compare every examples/**/X-jvm.pdf (JVM reference) with X-js.pdf (wasm build).
+#  1. bytes:  identical after normalizing creation timestamps and the document /ID
+#  2. pixels: rendered with Ghostscript at $DPI, ImageMagick AE (count of differing pixels) per page
+# Exit code 1 if any document is missing, differs in page count, or differs in pixels.
+# Byte differences alone are reported but do not fail (set STRICT_BYTES=1 to fail on them too).
 set -uo pipefail
-DPI="${DPI:-72}"
+DPI="${DPI:-150}"
 OUT="${OUT:-target/compare}"
 rm -rf "$OUT"; mkdir -p "$OUT"
-printf "%-45s %6s %6s %s\n" FILE PAGES_J PAGES_W RESULT
-find examples -name '*-jvm.pdf' | sort | while read -r jvm; do
+
+normalize() {
+  LC_ALL=C sed -E \
+    -e 's/\((D:[0-9]{14}[^)]*)\)/(D:0)/g' \
+    -e 's#<(dc:date|xmp:CreateDate|xmp:ModifyDate|xmp:MetadataDate)>[^<]*<#<\1><#g' \
+    -e 's#/ID \[<[0-9A-F]+> <[0-9A-F]+>\]#/ID []#g' "$1"
+}
+
+fail=0; total=0; pixel_ok=0; byte_ok=0
+printf "%-45s %5s %5s %-6s %s\n" FILE PG_J PG_W BYTES PIXELS
+while read -r jvm; do
+  total=$((total+1))
   base="${jvm%-jvm.pdf}"; js="$base-js.pdf"; name="${base#examples/}"; d="$OUT/$name"; mkdir -p "$d"
-  if [[ ! -f "$js" ]]; then printf "%-45s %6s %6s %s\n" "$name" - - "MISSING wasm output"; continue; fi
+  if [[ ! -f "$js" ]]; then printf "%-45s %5s %5s %-6s %s\n" "$name" - - - "MISSING wasm output"; fail=1; continue; fi
+
+  if cmp -s <(normalize "$jvm") <(normalize "$js"); then bytes=same; byte_ok=$((byte_ok+1)); else bytes=DIFF; [[ "${STRICT_BYTES:-0}" == 1 ]] && fail=1; fi
+
   gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r"$DPI" -sOutputFile="$d/jvm-%03d.png" "$jvm" 2>"$d/gs-jvm.err"
   gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r"$DPI" -sOutputFile="$d/js-%03d.png" "$js" 2>"$d/gs-js.err"
   pj=$(ls "$d"/jvm-*.png 2>/dev/null | wc -l | tr -d ' '); pw=$(ls "$d"/js-*.png 2>/dev/null | wc -l | tr -d ' ')
-  diffpages=0; total=0
+  diffpages=0; pixels=0
   for p in "$d"/jvm-*.png; do
     q="${p/jvm-/js-}"; [[ -f "$q" ]] || { diffpages=$((diffpages+1)); continue; }
-    ae=$(compare -metric AE "$p" "$q" "${p/jvm-/diff-}" 2>&1 >/dev/null | cut -d' ' -f1)
-    ae=${ae%%.*}; [[ "$ae" =~ ^[0-9]+$ ]] || ae=999999
-    [[ "$ae" -gt 0 ]] && diffpages=$((diffpages+1)); total=$((total+ae))
+    ae=$(compare -metric AE "$p" "$q" "${p/jvm-/diff-}" 2>&1 >/dev/null | cut -d' ' -f1); ae=${ae%%.*}
+    [[ "$ae" =~ ^[0-9]+$ ]] || ae=999999
+    if [[ "$ae" -gt 0 ]]; then diffpages=$((diffpages+1)); else rm -f "${p/jvm-/diff-}"; fi
+    pixels=$((pixels+ae))
   done
-  if [[ "$pj" == "$pw" && "$diffpages" == 0 ]]; then r="IDENTICAL"; else r="DIFF pages=$diffpages pixels=$total"; fi
-  printf "%-45s %6s %6s %s\n" "$name" "$pj" "$pw" "$r"
-done
+  if [[ "$pj" == "$pw" && "$diffpages" == 0 ]]; then r="IDENTICAL"; pixel_ok=$((pixel_ok+1)); else r="DIFF pages=$diffpages pixels=$pixels"; fail=1; fi
+  printf "%-45s %5s %5s %-6s %s\n" "$name" "$pj" "$pw" "$bytes" "$r"
+done < <(find examples -name '*-jvm.pdf' | sort)
+
+echo "pixel-identical: $pixel_ok/$total   byte-identical (normalized): $byte_ok/$total   (${DPI} dpi, diffs in $OUT)"
+[[ "$total" -gt 0 ]] || { echo "no *-jvm.pdf found; run the JVM harness first"; exit 1; }
+exit $fail

@@ -7,6 +7,8 @@
   <target-resolution>72</target-resolution>
   <renderers>
     <renderer mime="application/pdf">
+      <!-- No sRGB ICC output intent: writing the profile needs LittleCMS (native), unavailable in wasm. -->
+      <disable-srgb-colorspace>true</disable-srgb-colorspace>
       <filterList>
         <value>null</value>
       </filterList>
@@ -16,7 +18,7 @@
           <font-triplet name="DejaVu Sans" style="italic" weight="normal"/>
           <font-triplet name="DejaVu Sans" style="normal" weight="bold"/>
         </font> -->
-        <font embed-url="file:///examples/Roboto.ttf" kerning="yes" embed="yes" embedAsType="truetype" embedAsTypeSubset="yes">
+        <font embed-url="file:///Roboto.ttf" kerning="yes" embed="yes" embedAsType="truetype" embedAsTypeSubset="yes">
           <font-triplet name="Roboto" style="normal" weight="normal"/>
           <!-- <font-triplet name="Roboto" style="italic" weight="normal"/>
           <font-triplet name="Roboto" style="normal" weight="bold"/> -->

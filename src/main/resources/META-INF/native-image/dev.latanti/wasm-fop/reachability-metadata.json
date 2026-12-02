@@ -1,0 +1,11 @@
+{
+  "reflection": [
+    {
+      "type": "wasmsupport.PureJavaCMM",
+      "methods": [{ "name": "<init>", "parameterTypes": [] }]
+    }
+  ],
+  "resources": [
+    { "module": "java.desktop", "glob": "sun/java2d/cmm/profiles/*.pf" }
+  ]
+}

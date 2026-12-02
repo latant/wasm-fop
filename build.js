@@ -1,47 +1,72 @@
-import {spawnSync} from "child_process";
-import { readFileSync, writeFileSync } from "fs";
+// Build: Maven + GraalVM Web Image, then wrap the generated loader into dist/fop.js (CommonJS async factory).
+// Replaces the manual post-build edit of fop.js. Usage: node build.js [--skip-native]
+const { spawnSync } = require('child_process');
+const { readFileSync, writeFileSync, copyFileSync, mkdirSync, rmSync, existsSync } = require('fs');
 
-function measureStep(name, run) {
-  console.log(`\n${name}`);
-  const start = Date.now();
-  try {
-    run();
-  } finally {
-    const duration = Date.now() - start;
-    console.log(`${name} ended in ${duration} ms`);
-  }
+function run(cmd, args) {
+  console.log(`$ ${cmd} ${args.join(' ')}`);
+  const t = Date.now();
+  const r = spawnSync(cmd, args, { stdio: 'inherit' });
+  console.log(`exited ${r.status} in ${Date.now() - t} ms`);
+  if (r.status !== 0) process.exit(1);
 }
 
-function runCommand(opts) {
-  const {name, cmd, args, ...spawnSyncOptions} = opts;
-  console.log(`\n${name}`);
-  const start = Date.now();
-  const result = spawnSync(cmd, args, {
-    ...spawnSyncOptions,
-    stdio: "inherit",
-  });
-  const duration = Date.now() - start;
-  console.log(`${name} exited with status ${result.status} in ${duration} ms`);
-  if (result.status !== 0) {
-    process.exit(1);
-  }
+if (!process.argv.includes('--skip-native')) {
+  run('./mvnw', ['-q', 'clean', 'package', 'native:compile',
+    'dependency:build-classpath', '-Dmdep.outputFile=target/cp.txt']);
+  // ~1.5 GB text form; keep with KEEP_WAT=1 to map wasm-function[N] in stack traces (scripts/wasm-trace.js)
+  if (!process.env.KEEP_WAT) rmSync('target/fop.js.wat', { force: true });
 }
 
-// runCommand({
-//     name: "compileToWasm",
-//     cmd: "./mvnw",
-//     args: ["compiler:compile"],
-// });
+// GraalVM emits a script that boots the VM with process.argv on load. We cut that bootstrap block off and
+// wrap everything in a factory so the callbacks registered by FopMain land in closure-local variables.
+let raw = readFileSync('target/fop.js', 'utf8').replace(/^'use strict';\n/, '');
+const bootstrap = raw.lastIndexOf('\n(function() {\n/*');
+if (bootstrap < 0 || !raw.slice(bootstrap).includes('GraalVM.run(load_cmd_args()')) {
+  throw new Error('GraalVM loader layout changed: bootstrap block not found, update build.js');
+}
+raw = raw.slice(0, bootstrap);
 
-// runCommand({
-//     name: "compileToWasm",
-//     cmd: "./mvnw",
-//     args: ["native:compile"],
-// });
+const header = `'use strict';
+module.exports = async function createFop() {
+let FOP_RESULT, FOP_FILE_SETTER, FOP_FILE_REMOVER, FOP_FILES_CLEARER, FOP_TRANSFORMER;
+`;
+const footer = `
+const vm = await GraalVM.run([], new GraalVM.Config());
 
-measureStep("apply-preface",() => {
-  const header = readFileSync("src/main/js/fop-header.js", "utf8").toString()
-  const footer = readFileSync("src/main/js/fop-footer.js", "utf8").toString()
-  const content = readFileSync("target/fop.js", "utf8").toString();
-  writeFileSync("target/fop.js", header + content + footer);
-})
+// Bytes cross the boundary as Latin-1 strings (1 char = 1 byte). Do NOT use TextDecoder('iso-8859-1'):
+// per the WHATWG Encoding spec that label means windows-1252 and corrupts bytes 0x80-0x9F.
+function bytesToLatin1(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return s;
+}
+function latin1ToBytes(s) {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+return {
+  vm,
+  /** Register a resource (FO input, config, font, image) under a URI, e.g. file:///graphics/logo.png */
+  setFile(uri, bytes) { FOP_FILE_SETTER({ name: uri, content: bytesToLatin1(bytes) }); },
+  removeFile(uri) { FOP_FILE_REMOVER(uri); },
+  clearFiles() { FOP_FILES_CLEARER(); },
+  /** Render. opts = { input: uri of .fo, config: uri of fop.xconf }. Returns the PDF as Uint8Array. */
+  transform(opts) {
+    FOP_RESULT = undefined;
+    FOP_TRANSFORMER(opts);
+    const result = FOP_RESULT;
+    FOP_RESULT = undefined;
+    if (typeof result !== 'string') throw new Error('FOP transform failed (see stderr for the Java stack trace)');
+    return latin1ToBytes(result);
+  },
+};
+};
+`;
+
+mkdirSync('dist', { recursive: true });
+writeFileSync('dist/fop.js', header + raw + footer);
+copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
+console.log('wrote dist/fop.js, dist/fop.js.wasm');

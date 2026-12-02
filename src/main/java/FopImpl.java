@@ -4,6 +4,7 @@ import org.apache.xmlgraphics.io.Resource;
 import org.apache.xmlgraphics.io.ResourceResolver;
 import org.xml.sax.InputSource;
 
+import javax.imageio.ImageIO;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.TransformerFactory;
@@ -17,6 +18,12 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class FopImpl {
+  static {
+    // ImageIO's default disk cache needs a writable RandomAccessFile, which Web Image does not support.
+    // All inputs are in memory anyway.
+    ImageIO.setUseCache(false);
+  }
+
   private final Map<URI, byte[]> files = new HashMap<>();
 
   void clearFiles() {
@@ -76,6 +83,19 @@ public class FopImpl {
     var fopFactory = fopFactorBuilder.build();
 
     var foUserAgent = fopFactory.newFOUserAgent();
+    // FOP reports many failures (e.g. an image that cannot be decoded) as events and keeps going, so the PDF
+    // silently misses content. Print the underlying exception so such failures are visible and debuggable.
+    foUserAgent.getEventBroadcaster().addEventListener(event -> {
+      if (event.getSeverity() == org.apache.fop.events.model.EventSeverity.ERROR
+          || event.getSeverity() == org.apache.fop.events.model.EventSeverity.FATAL) {
+        for (var param : event.getParams().values()) {
+          if (param instanceof Throwable t) {
+            System.err.println("FOP event " + event.getEventID() + " caused by:");
+            t.printStackTrace(System.err);
+          }
+        }
+      }
+    });
 
     var fop = fopFactory.newFop(MimeConstants.MIME_PDF, foUserAgent, output);
 

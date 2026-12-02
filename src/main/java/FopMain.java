@@ -30,6 +30,8 @@ public final class FopMain {
   static FopImpl impl = new FopImpl();
 
   public static void main(String[] args) {
+    // LittleCMS (native) is unavailable in wasm; use the pure-Java colour management module instead.
+    wasmsupport.PureJavaCMM.install();
     setFilesClearer(() -> {
       impl.clearFiles();
     });

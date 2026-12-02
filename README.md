@@ -1,126 +1,185 @@
-# wasm-fop — Apache FOP compiled to WebAssembly
+# wasm-fop: Apache FOP compiled to WebAssembly
 
-Experiment: compile [Apache FOP](https://xmlgraphics.apache.org/fop/) 2.11 (XSL-FO → PDF) to WebAssembly with the
+This project compiles [Apache FOP](https://xmlgraphics.apache.org/fop/) 2.11 (XSL-FO → PDF) to WebAssembly with the
 GraalVM Native Image **Web Image** backend (`--tool:svm-wasm`). The goal is reliable PDF rendering from JavaScript
 (Node and browser) with no JVM and no server.
 
-> Why FOP: it is a mature and deterministic paged-layout engine (XSL-FO 1.1, Knuth line breaking, hyphenation,
-> tables, keeps/breaks, markers, footnotes, PDF/A, font subsetting). No JS-native tool matches it. It is a Java
-> library, so the plan is to bring the JVM-free compiled code to JS rather than rewrite the engine.
+> Why FOP: it is a mature, deterministic paged-layout engine. It supports XSL-FO 1.1, Knuth line breaking,
+> hyphenation, tables, keeps and breaks, markers, footnotes, PDF/A and font subsetting. No JS-native tool matches it.
+> It is a Java library, so the plan is to bring the compiled code to JS instead of rewriting the engine.
+
+**Status (2026-12-02, Oracle GraalVM 25.6.5.1, FOP 2.11):** all **65/65** test documents render in wasm. They are
+**pixel-identical** to the JVM output at 200 dpi, and 55/65 are also byte-identical once timestamps are removed
+(see [Testing](#testing-jvm-vs-wasm)).
+
+## Usage (Node)
+
+```js
+const createFop = require('./dist/fop.js');
+const fop = await createFop();                       // ~0.4 s: loads and instantiates the 33 MB wasm
+fop.setFile('file:///config.xconf', configBytes);    // Uint8Array
+fop.setFile('file:///Roboto.ttf', fontBytes);
+fop.setFile('file:///graphics/logo.png', pngBytes);
+fop.setFile('file:///doc.fo', foBytes);
+const pdf = fop.transform({ input: 'file:///doc.fo', config: 'file:///config.xconf' }); // Uint8Array
+fop.removeFile('file:///doc.fo'); fop.clearFiles();
+```
+
+Every resource is addressed by URI in an in-memory file map. URIs in the FO document and in the config (font
+`embed-url`, `external-graphic src`, …) must match the URIs passed to `setFile`. The examples use the `examples/`
+directory as the root, for example `examples/graphics/fop.jpg` → `file:///graphics/fop.jpg`.
 
 ## Design decisions (and why)
 
-These decisions come from the code and the git history. Unless marked open, they are fixed.
-
 | Decision | Where | Why |
 |---|---|---|
-| **Full embed: every resource is supplied by the caller** | `FopImpl.files` map, `createResourceResolver()` | Same output everywhere and no filesystem or network access. The wasm target has no real FS anyway. Fonts, images and config are passed in as bytes and looked up by URI. |
-| **Strict security: XML is only document structure** | `FopImpl.doTransform` (commit `dbaf958` "make it safer") | No external DTD, schema or stylesheet access, `FEATURE_SECURE_PROCESSING`, and an entity resolver that turns any external entity into an empty string. The resource resolver refuses writes. XSLT is not offered: the input must already be FO. |
-| **No system fonts** | `*FontManager*`, `GraphicsEnvironment`, `FontConfiguration` substitutions, `<use-cache>false</use-cache>` | Fonts come only from embedded TTFs listed in the config. AWT font discovery is stubbed, so the output cannot depend on the host machine. |
-| **No PDF stream compression** | `examples/config.xconf` → `<filterList><value>null</value></filterList>` | `java.util.zip.Deflater` is not implemented on Web Image (it throws). `pako` in `package.json` was a planned JS-side replacement (not wired yet). |
-| **Native AWT/Java2D hooks stubbed** | `src/main/java/substitutions/*` | Wasm has no JNI. Every `initIDs()`, `loadLibrary`, `Toolkit`, `Disposer`, `GraphicsPrimitiveMgr` and similar hook that reached native code was replaced with a no-op after hitting it in a debug session. |
-| **ICC / LCMS stubbed** | `ICC_Profile`, `LCMS`, `PDFICCStream` substitutions | LittleCMS is a C library. FOP's default sRGB output intent needs it. |
-| **Same `FopImpl` for JVM and wasm** | `FopJavaMain` (JVM), `FopMain` (wasm) | Lets the two outputs be compared from the same code path. |
-| **Bytes cross the JS↔Java boundary as ISO-8859-1 strings** | `FopMain`, JS wrapper | Web Image (mid-2025) had no `byte[]`↔`Uint8Array` coercion. A Latin-1 string is a lossless 1 char = 1 byte carrier. |
-| **JS API exposed by setting globals from `main()`** | `FopMain` `@JS("FOP_… = func;")`, wrapper | Web Image still has no `@JS.Export` (as of 2026-12). The wrapper declares those globals inside a closure, so they do not leak. |
-| **Reflection/resource metadata gathered with the tracing agent** | `META-INF/native-image/*.json` | Collected from an IntelliJ run with `native-image-agent` (it contains an IntelliJ `AppMainV2$Agent` entry, which is noise). |
+| **Full embed: every resource is supplied by the caller** | `FopImpl.files`, `createResourceResolver()` | Same output on every host, and no filesystem or network access. Fonts, images and config are passed in as bytes. The resolver refuses writes. |
+| **Strict security: XML is only document structure** | `FopImpl.doTransform` (commit `dbaf958` "make it safer") | No external DTD, schema or stylesheet, `FEATURE_SECURE_PROCESSING`, and every external entity resolves to an empty string. There is no XSLT: the input must already be FO. |
+| **No system fonts** | `*FontManager*`, `GraphicsEnvironment`, `FontConfiguration` substitutions, `<use-cache>false</use-cache>` | Fonts come only from TTFs registered in the config, so the output cannot depend on the machine. |
+| **No PDF output compression** (for now) | `config.xconf` `<filterList><value>null</value></filterList>` | `Deflater` is stubbed in Web Image. Compression is postponed until rendering is right. `pako` in `package.json` is a candidate for later. |
+| **No sRGB output intent** | `config.xconf` `<disable-srgb-colorspace>true</disable-srgb-colorspace>` | Chosen 2026-12-02. The old `PDFICCStream` stub wrote an empty, invalid ICC stream. Since `PureJavaCMM` exists, re-enabling the output intent is now possible. |
+| **Native AWT/Java2D hooks stubbed** | `src/main/java/substitutions/*` | Wasm has no JNI. Each `initIDs()`, `loadLibrary`, `Toolkit` and similar entry point that reached native code is replaced by a no-op. The rest of the class stays real, so any other native method still fails loudly. |
+| **Pure-Java colour management** | `wasmsupport.PureJavaCMM`, installed in `FopMain` | Plugs into the JDK's `sun.java2d.cmm` extension point instead of LittleCMS (C). It keeps raw ICC bytes and parses header and tags. It replaced three stubs (`ICC_Profile`, `LCMS`, `PDFICCStream`) that made every raster image with a colour profile fail with an NPE. |
+| **Pure-Java inflate** | `substitutions.Inflater_Substitutions` → `wasmsupport.PureJavaInflater` (jzlib) | Web Image stubs zlib, including `Inflater.<clinit>`, so PNG decoding was impossible. A class-level substitution replaces `java.util.zip.Inflater`. It is unit-tested against the JDK. |
+| **Marlin without off-heap memory** | `substitutions.OffHeapArray_Substitutions`, `--initialize-at-build-time=sun.java2d.marlin.MarlinCache` | SVG strokes use Marlin's *stroker* (Java arrays), but creating Marlin's renderer context mallocs, and WasmGC has no unmanaged memory. Buffers are never allocated, and real rasterization throws. |
+| **Same `FopImpl` and harness layout on JVM and wasm** | `FopJavaMain` (JVM), `FopMain` + `test.js` (wasm) | Enables a 1:1 output comparison. |
+| **Bytes cross JS↔Java as Latin-1 strings** | `FopMain`, `build.js` wrapper | Web Image has no `byte[]`↔`Uint8Array` coercion. A Latin-1 string carries exactly one byte per char. Do not use `TextDecoder('iso-8859-1')` for this: it is windows-1252 and corrupts bytes 0x80–0x9F. |
+| **JS API exposed by setting globals from `main()`** | `FopMain` `@JS("FOP_… = func;")` | Web Image still has no `@JS.Export`. `build.js` scopes those names inside a factory closure. |
 
 ## Layout
 
 ```
-pom.xml                      FOP 2.11, Java 25, native-maven-plugin with --tool:svm-wasm
-src/main/java/FopImpl.java   the renderer: in-memory files + hardened XML + FOP → PDF bytes
-src/main/java/FopMain.java   wasm entry: registers JS callbacks (setFile/removeFile/clearFiles/transform)
-src/main/java/FopJavaMain.java  JVM entry: renders every examples/**/*.fo to *-jvm.pdf
-src/main/java/substitutions/ GraalVM @Substitute stubs for native AWT/Java2D/LCMS/font paths
-src/main/js/fop-{header,footer}.js  (outdated) wrapper pieces for build.js
-fop.js                       committed, hand-wrapped Web Image JS loader (from the first build)
-test.js                      Node harness: renders every example with the wasm build to *-js.pdf
-examples/                    Apache FOP's examples (images rewritten to file:///graphics/...), Roboto.ttf, config.xconf
-scripts/                     (new) wrap.mjs, run-wasm.cjs, RunJvm.java, compare.sh — see "Testing"
+pom.xml                         FOP 2.11 + jzlib, Java 25, native-maven-plugin (--tool:svm-wasm)
+build.js                        mvn package native:compile → wraps target/fop.js into dist/fop.js (+ .wasm)
+test.js                         wasm harness: examples/**/*.fo → *-js.pdf
+src/main/java/FopImpl.java      the renderer: in-memory files + hardened XML + FOP → PDF bytes
+src/main/java/FopMain.java      wasm entry: installs PureJavaCMM, registers the JS callbacks
+src/main/java/FopJavaMain.java  JVM reference harness: examples/**/*.fo → *-jvm.pdf
+src/main/java/substitutions/    GraalVM @Substitute replacements for native code paths
+src/main/java/wasmsupport/      pure-Java replacements (PureJavaCMM, PureJavaInflater)
+src/test/java/                  JUnit: PureJavaInflater vs java.util.zip
+src/main/resources/META-INF/native-image/
+  reachability-metadata.json    generated by scripts/gen-metadata.sh (tracing agent, filtered)
+  reflect-config.json           hand-written (AWT geometry types)
+  dev.latanti/wasm-fop/         hand-written: what the agent cannot see (PureJavaCMM, built-in ICC profiles)
+scripts/compare.sh              JVM vs wasm: bytes (normalized) + pixels (Ghostscript + ImageMagick)
+scripts/gen-metadata.sh         regenerate reachability metadata
+scripts/wasm-trace.js           symbolize wasm-function[N] stack frames
+examples/                       Apache FOP examples (images as file:///graphics/...), image-formats/ probes, Roboto.ttf, config.xconf
 ```
 
 ## Building
 
-Requirements: Oracle GraalVM with Web Image (25.1 or later GA, or an EA build), Binaryen ≥ 119 on `PATH`
-(`brew install binaryen`), and Node ≥ 22 (Node < 25 needs `--experimental-wasm-exnref`).
+Requirements:
+- **Oracle GraalVM 25.1 or later**, with Web Image. It is only in Oracle GraalVM, not in CE. Tested on **25.6.5.1**: `sdk install java 25.6.5.1-graal`, or the [download](https://www.oracle.com/java/technologies/downloads/).
+- **Binaryen 119 or later** on `PATH` (`brew install binaryen`, tested with 133).
+- **Node 22 or later.** Node below 25 needs `--experimental-wasm-exnref`.
 
 ```bash
-export JAVA_HOME=/path/to/graalvm-25.x; export PATH=$JAVA_HOME/bin:$PATH
-./mvnw package native:compile          # writes ./fop.js, ./fop.js.wasm, ./fop.js.wat (huge, debug)
-mv fop.js target/fop.raw.js; git checkout fop.js; mv fop.js.wasm target/; rm fop.js.wat
-node scripts/wrap.mjs target/fop.raw.js target/fop.js   # CommonJS async factory, like the committed fop.js
+export JAVA_HOME=/path/to/graalvm-25.6; export PATH=$JAVA_HOME/bin:$PATH
+npm run build      # ≈1–2 min; dist/fop.js + dist/fop.js.wasm (33 MB raw, 11.9 MB gzip -9, 8.4 MB brotli -q11)
+npm run check      # unit tests, JVM run, wasm run, JVM-vs-wasm comparison; exit code ≠ 0 on any pixel diff
 ```
 
-### GraalVM version status (checked 2026-12-02)
+`build.js` automates the post-build step that used to be done by hand. GraalVM's loader boots the VM from
+`process.argv` when it loads. That bootstrap block is cut off and the rest is wrapped into
+`module.exports = async function createFop()`. If GraalVM changes its loader layout, the build fails with an
+explicit error.
 
-| GraalVM | Build | Notes |
+Debugging wasm stack traces: `KEEP_WAT=1 npm run build`, then `node test.js foo 2>&1 | node scripts/wasm-trace.js`.
+This turns `wasm-function[24154]` into Java-like names, e.g. `_ImageReader_readRaster___I_ImageReadParam_Raster`.
+`FopImpl` also prints the exception behind every FOP error event. FOP would otherwise log one line and silently
+leave the content out of the PDF.
+
+### GraalVM versions
+
+| GraalVM | Result |
+|---|---|
+| Oracle GraalVM 25-dev EA.33 (used until 2025-12) | builds |
+| **Oracle GraalVM 25.6.5.1** (latest GA, 2026-11-24) | **builds, recommended**. It first crashed with `VMError: Expected an ImageHeapConstant, found PatchedWordConstant` (`WasmGCHeapWriter.fillArray`). A bisect traced this to one tracing-agent metadata entry, `sun.launcher.LauncherHelper` (from the `java` launcher). `gen-metadata.sh` filters it out. |
+
+Web Image is labelled experimental, is Oracle GraalVM only, and is tied to JDK 25. Oracle has said there will be
+no GraalVM for JDK 26–28; the next base is Java 29. Releases are monthly 25.x feature releases, and Oracle lists
+Web Image as a focus area.
+
+## Testing: JVM vs wasm
+
+`npm run check` renders every `examples/**/*.fo` twice from the same `FopImpl`, with the same virtual-FS mapping and
+the same config. The JVM run uses the stock JDK (LittleCMS, native zlib, Marlin). The wasm run uses the build.
+`scripts/compare.sh` then compares the two:
+
+- **Pixels:** Ghostscript → PNG at `DPI` (default 150), ImageMagick `compare -metric AE` per page. Any differing pixel, page-count mismatch or missing output fails the check.
+- **Bytes:** after normalizing `CreationDate`, XMP dates and `/ID`. Reported only; `STRICT_BYTES=1` makes it fail too.
+
+Current result: **65/65 pixel-identical** (also at 200 dpi). 55/65 are byte-identical. The other 10 contain raster
+images, and their embedded ICC profile is 2 bytes longer on the JVM, because LittleCMS re-serializes the profile
+while `PureJavaCMM` embeds the original `sRGB.pf` bytes.
+
+`examples/image-formats/` has one document per test image (PNG with and without alpha, JPEG, TIFF, fax TIFF, BMP,
+GIF), so a broken decoder is easy to pinpoint.
+
+## Constraints compared to full Apache FOP (JVM)
+
+Features that work in this build are listed first. Everything else is either impossible in the browser sandbox or
+not yet implemented.
+
+### By design (will stay)
+
+| Full FOP | wasm-fop |
+|---|---|
+| Reads input, fonts, images and config from the filesystem or URLs | Only from the in-memory file map (`setFile`). No network or disk access. Relative URIs resolve against `file:///`. |
+| XSLT input (`-xml` + `-xsl`), DTDs, external entities, XInclude | **FO only.** External DTDs, schemas and entities are blocked and resolve to empty. Transform XML to FO before calling (in JS, or ahead of time). |
+| System fonts, font auto-detection (`<auto-detect/>`), font cache | Only fonts explicitly listed in the config and supplied as bytes. The base-14 PDF fonts (Helvetica, Times, …) work as non-embedded fonts. |
+| Command line, `fop.xconf` on disk | JS API only. The config is a registered file. |
+| Output formats PDF, PS, AFP, PCL, PNG/TIFF, AWT preview, print | **PDF only.** Bitmap renderers (PNG/TIFF output) need Java2D rasterization, and printing needs AWT. |
+
+### Current limitations (could be lifted)
+
+| Area | Constraint | Why / way out |
 |---|---|---|
-| Oracle GraalVM 25-dev EA.33 (last one used) | ✅ 1m13s, **30.1 MB** wasm | baseline below |
-| Oracle GraalVM **25.6.5.1** (latest GA, 2026-11-24) | ✅ 1m09s, **30.1 MB** wasm (10.8 MB gzip -9, 7.6 MB brotli -q11) | **recommended**. Same results as EA.33. It first crashed with `VMError: Expected an ImageHeapConstant, found PatchedWordConstant` in `WasmGCHeapWriter.fillArray`. A bisect traced the crash to one tracing-agent noise entry, `sun.launcher.LauncherHelper` (JNI), which has now been removed from the metadata together with the IntelliJ `AppMainV2$Agent` entry. |
-| Oracle GraalVM 25.7 EA (`jdk-25i7-25.0.5.1-ea.01`) | not tried yet | |
+| PDF compression | Streams are uncompressed, so PDFs are larger than with stock FOP | `Deflater` is stubbed in Web Image. Way out: a pure-Java `Deflater` substitution (jzlib also deflates) or a JS `CompressionStream`/`pako` bridge. Postponed until rendering is right. |
+| sRGB output intent / PDF/A, PDF/X | Disabled in the example config | Now feasible with `PureJavaCMM` (embeds the real `sRGB.pf`). Not yet verified with veraPDF. |
+| Colour conversion | ICC → ICC conversion (`ColorConvertOp`, non-sRGB `ICC_ColorSpace.toRGB`) throws `CMMException` | `PureJavaCMM` only handles profile data, not transforms. Images with ICC profiles are embedded as-is, which is what FOP's PDF path does anyway. CMYK→RGB conversion (e.g. CMYK JPEG to PNG/AWT output) would fail. |
+| Java2D rasterization | Anything that rasterizes (SVG filters/masks rendered to a bitmap fallback, transparency groups that FOP rasterizes) throws | Marlin's off-heap buffers are not allocated. A heap-backed port of Marlin's renderer would be needed. None of the 65 test documents hit this. |
+| Native image codecs | Image formats that need native code in the JDK fail | Covered and working: PNG (via `PureJavaInflater`), JPEG (FOP embeds it raw as DCT), TIFF, BMP, GIF. Formats that need ImageIO plugins not on the classpath (e.g. JPEG 2000, WebP, EMF) are as unsupported as on the JVM. |
+| Fonts | TrueType/OpenType work, including CID fonts (`cid-fonts.fo` renders identically) | The font manager is stubbed (no system fonts). Type 1 fonts (`.pfb`/`.afm`) are untested. |
+| Hyphenation | Built-in FOP patterns, if they are in the image (`hyphen.fo` renders identically) | Custom pattern files must be registered via the config and `setFile`. |
+| Threads | Single-threaded. One `transform` at a time per instance, and it blocks the JS thread | No threads in Web Image. Use one instance per Web Worker for parallelism. |
+| Memory and size | 33 MB wasm (8–12 MB compressed). ≈570 MB RSS in Node after the first render. ~0.4 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | WasmGC heap plus the whole FOP, Batik and xmlgraphics code. Size reduction is on the roadmap. |
+| Error reporting | Java exceptions surface as a JS `Error` without a message. Details go to stderr | Should map to a proper JS error with the Java message and cause chain. |
+| Browser | Built and tested on Node only | The loader supports browsers. A browser build and test are on the roadmap. |
+| Stability | Experimental GraalVM backend, Oracle GraalVM only (GFTC licence for the builder; generated code is yours) | Pin the GraalVM version. Each upgrade must pass `npm run check`. |
 
-Web Image is still Oracle GraalVM only (not CE), labelled experimental, and tied to JDK 25. Oracle publishes no
-GraalVM for JDK 26–28, and the next planned base is Java 29.
+### What behaves exactly like full FOP
 
-## Testing: JVM vs wasm, pixel by pixel
-
-```bash
-javac -d target/classes -cp target/classes:$(cat target/cp.txt) scripts/RunJvm.java
-java -Djava.awt.headless=true -cp target/classes:$(cat target/cp.txt) RunJvm   # *-jvm.pdf
-node scripts/run-wasm.cjs                                                       # *-js.pdf
-./scripts/compare.sh            # Ghostscript → PNG, ImageMagick AE per page; DPI=200 for finer comparison
-```
-
-(`target/cp.txt`: `./mvnw dependency:build-classpath -Dmdep.outputFile=target/cp.txt`)
-
-### Baseline (GraalVM 25-EA.33 and 25.6.5.1 give identical results, FOP 2.11, 2026-12-02)
-
-| Result | Count | Examples |
-|---|---|---|
-| Pixel-identical at 200 dpi | **43 / 55** | most of basic, tables, pagination, keeps, footnotes, region_body, fo-reference |
-| Rendered, small pixel diff | 3 | `advanced/rounded-corners` (296 px), `tables/background` (26 px), `tables/borders` (6 px) |
-| Fails in wasm | 9 | see below |
-
-Failure causes in wasm:
-
-1. **`sun.java2d.marlin.MarlinCache` init → `UnmanagedMemorySupport.malloc not supported`** (7 docs: giro,
-   alignment, extensive, instream, list, hide, svg/embedding). Marlin, the Java2D rasterizer, allocates off-heap
-   memory. It is reached through stroking/area operations (borders, leaders, SVG).
-2. **`RandomAccessFile`** (images, bleed-and-crop-marks). On EA.33 it fails with `initIDs`, on 25.6.5.1 with `open RandomAccessFile with mode other than readonly`. This is ImageIO's disk cache. `ImageIO.setUseCache(false)` should avoid it.
-
-Other findings:
-
-- **Empty ICC stream in every wasm PDF.** The `PDFICCStream` substitution writes a 0-byte `/ICCBased` stream, so every wasm PDF is 6,927 bytes smaller than the JVM one. Ghostscript tolerates this. Strict validators (Acrobat preflight, veraPDF, PDF/A) will not. Clean alternatives: `<disable-srgb-colorspace>true</disable-srgb-colorspace>` in the renderer config, or embed the sRGB profile bytes directly without LCMS.
-- **JS-side byte corruption (fixed in `scripts/wrap.mjs`).** `new TextDecoder('iso-8859-1')` is **windows-1252** under the WHATWG Encoding spec, so bytes 0x80–0x9F were mangled. That broke UTF-8 input (`cid-fonts`, `hyphen` failed) and silently corrupted embedded fonts and images. The wrapper now decodes with `String.fromCharCode`.
-- **Image URIs did not resolve, even on the JVM.** The `.fo` files reference `file:///graphics/…`, but the harnesses registered files as `file:///examples/graphics/…`, so every image was "not found" in both outputs. The new harnesses register both forms.
-- The committed `src/main/js/fop-footer.js` and `build.js` are out of date: they write `target/fop.js`, pass the wrong arguments and use the wrong byte handling. The committed root `fop.js` was wrapped by hand. `scripts/wrap.mjs` reproduces that wrapping automatically.
+The XSL-FO layout engine is FOP's own code, unmodified: line breaking, hyphenation, tables, lists, keeps and breaks,
+footnotes, markers, multi-column regions, bookmarks and links, barcodes and SVG via Batik (vector, no
+rasterization), CID fonts, bleed and crop marks, rounded corners. For all 65 test documents the wasm output is
+pixel-identical to the JVM output.
 
 ## GraalVM vs alternatives
 
-| Option | Fidelity to FOP | Bundle (raw / gz) | Effort | Risk |
+| Option | Fidelity to FOP | Bundle (raw / compressed) | Effort | Risk |
 |---|---|---|---|---|
-| **GraalVM Web Image (this repo)** | Same engine. 43/55 pixel-identical already | 30.1 MB / 10.8 MB gzip, 7.6 MB brotli | Low–medium: substitutions + pure-Java replacements for zip, Marlin, LCMS | Experimental, Oracle-only (GFTC licence), version regressions (see 25.6.5.1), no export API |
-| CheerpJ 5 | Same engine on a real OpenJDK, full AWT | tens of MB, loaded on demand | Very low | Commercial licence for commercial use, CDN-hosted, slower |
-| TeaVM 0.17 (WasmGC) | Same engine, but no `javax.xml` and little AWT | likely smaller (aggressive DCE) | High: shim JAXP and AWT geometry | Small project |
-| **Rust port of FOP** | Reimplementation. Matching FOP pixel for pixel is a multi-year effort | ~2–5 MB plausible | **Very high**: ~125k LOC PDF path + 30k xmlgraphics-commons (+ Batik ~156k or usvg) | Behaviour drift and long tail of FO features |
-| Existing Rust/TS "FOP" rewrites (`fop` crate / `@cooljapan/fop` 1.8 MB wasm, `kumiori`) | Unknown, very new, mostly AI-written | small | Evaluate only | Unproven |
-| Typst (not XSL-FO) | Different input language | ~28 MB (typst.ts) | Rewrite templates | None for FO compatibility |
+| **GraalVM Web Image (this repo)** | Same engine; 65/65 pixel-identical | 33 MB / 8.4 MB br | Done for the core. ~10 small substitutions + 2 pure-Java modules | Experimental, Oracle-only, version regressions (25.6 crash), no export API |
+| CheerpJ 5 | Same engine on a real OpenJDK, full AWT | tens of MB, loaded on demand | Very low | Commercial licence for commercial use, CDN-hosted, slower (JIT in JS) |
+| TeaVM 0.17 (WasmGC) | Same engine, but no `javax.xml` and minimal AWT | probably smaller | High: shim JAXP and AWT geometry | Small project |
+| **Rust port of FOP** | New engine; matching FOP pixel for pixel is a multi-year effort | ~2–5 MB plausible | **Very high**: ~125k LOC PDF path + 30k xmlgraphics-commons (+ Batik ~156k, or usvg) | Behaviour drift, long tail of FO features |
+| Existing Rust/TS "FOP" rewrites (`fop` crate / `@cooljapan/fop`, `kumiori`) | Unknown, very new, mostly AI-written | small | Evaluate only | Unproven |
+| Typst | Different input language (not XSL-FO) | ~28 MB (typst.ts) | Rewrite templates | No FO compatibility |
 
-**Recommendation: keep GraalVM for now.** Fidelity is the point of the project, and only running the real
-FOP code gives it. Without much work the size can come down (tighter metadata, dropping unused AWT/Batik paths,
-`-Os`/`wasm-opt`), and ~10 MB gzipped, cached once, is acceptable for many server and Node uses and some
-browser uses. Rust makes sense only if bundle size becomes the main requirement, and then porting FOP itself is
-the wrong move. Use an existing Rust layout stack (krilla/pdf-writer + harfrust + hypher + usvg), use the
-JVM/GraalVM build as the **pixel oracle**, and accept that it will be a different engine. Revisit if Web Image stays
-broken or unmaintained across several GraalVM releases.
+**Recommendation: GraalVM.** Fidelity is the point of the project, and the wasm build now produces the same pixels
+as Java on every test document. Rust only makes sense if bundle size becomes the main requirement. Even then, the
+better plan would be a new engine on an existing Rust stack (krilla/pdf-writer, harfrust, hypher, usvg) with this
+build as the **pixel oracle**, not a line-by-line port of FOP.
 
 ## Roadmap
 
-1. ~~Get the latest GraalVM building~~ (done: 25.6.5.1). Regenerate the metadata cleanly with the agent on `RunJvm`, not through the IDE.
-2. Make all 55 examples render, and make them pixel-identical to the JVM:
-   `ImageIO.setUseCache(false)`; Marlin off-heap (substitute `OffHeapArray` with an on-heap buffer, or another rasterizer path); a valid ICC strategy.
-3. Compression: a pure-Java Deflater (e.g. jzlib) substituted for `java.util.zip.Deflater`, or a JS `pako`/`CompressionStream` bridge. Flate is also needed for PNG decoding.
-4. Replace the Latin-1 string bridge with a direct `byte[]`/`Uint8Array` path (Web Image now passes primitive arrays as proxies).
-5. A proper ES module / TypeScript API, a browser build, and size work.
-6. A CI script that builds both outputs and fails on any pixel diff.
+1. Output compression: pure-Java `Deflater` (jzlib), mirroring `PureJavaInflater`, with the same JDK-comparison tests.
+2. Re-enable the sRGB output intent (PDF/A), validate with veraPDF, make `STRICT_BYTES=1` pass.
+3. Error mapping: Java exception message and cause chain → JS `Error`.
+4. Byte bridge without Latin-1 strings: Web Image now passes primitive arrays as proxies.
+5. ES module + TypeScript types, a browser build and a browser test.
+6. Size: tighter metadata, drop unreachable AWT/Batik paths, `wasm-opt -Oz`, measure per-package contribution (`--emit build-report`).
+7. CI: GitHub Actions with Oracle GraalVM 25.6 running `npm run check` (needs Ghostscript and ImageMagick).
+8. Report upstream: `Inflater.initIDs` stub throws in `<clinit>`, so `java.util.zip.Inflater` is unusable in Web Image; and the `LauncherHelper` metadata crash in `WasmGCHeapWriter`.

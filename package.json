@@ -1,15 +1,22 @@
 {
   "name": "wasm-fop",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Apache FOP (XSL-FO to PDF) compiled to WebAssembly with GraalVM Web Image",
+  "main": "dist/fop.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node build.js",
+    "test:unit": "./mvnw -q test",
+    "test:jvm": "$JAVA_HOME/bin/java -Djava.awt.headless=true -cp target/classes:$(cat target/cp.txt) FopJavaMain",
+    "test:wasm": "node test.js",
+    "compare": "./scripts/compare.sh",
+    "check": "npm run test:unit && npm run test:jvm && npm run test:wasm && npm run compare"
   },
-  "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "Apache-2.0",
   "dependencies": {
     "pako": "2.1.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
