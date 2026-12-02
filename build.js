@@ -12,7 +12,7 @@ function run(cmd, args) {
 }
 
 if (!process.argv.includes('--skip-native')) {
-  run('./mvnw', ['-q', 'clean', 'package', 'native:compile',
+  run(process.platform === 'win32' ? 'mvnw.cmd' : './mvnw', ['-q', 'clean', 'package', 'native:compile',
     'dependency:build-classpath', '-Dmdep.outputFile=target/cp.txt']);
   // ~1.5 GB text form; keep with KEEP_WAT=1 to map wasm-function[N] in stack traces (scripts/wasm-trace.js)
   if (!process.env.KEEP_WAT) rmSync('target/fop.js.wat', { force: true });

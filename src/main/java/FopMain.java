@@ -46,6 +46,9 @@ public final class FopMain {
   public static void main(String[] args) {
     // LittleCMS (native) is unavailable in wasm; use the pure-Java colour management module instead.
     wasmsupport.PureJavaCMM.install();
+    // Otherwise the default time zone is the one of the machine that *built* the image, so PDF dates would
+    // depend on the build host. UTC is unambiguous and makes builds from any platform produce the same output.
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
     setLogLevel("off");
 
     setFilesClearer(() -> guarded(impl::clearFiles));

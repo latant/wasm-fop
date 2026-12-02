@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "test:unit": "./mvnw -q test",
-    "test:jvm": "$JAVA_HOME/bin/java -Djava.awt.headless=true -cp target/classes:$(cat target/cp.txt) FopJavaMain",
+    "test:jvm": "$JAVA_HOME/bin/java -Duser.timezone=UTC -Djava.awt.headless=true -cp target/classes:$(cat target/cp.txt) FopJavaMain",
     "test:wasm": "node test.js",
     "compare": "./scripts/compare.sh",
     "test:browser": "node scripts/browser-test.js",
@@ -23,5 +23,6 @@
   },
   "devDependencies": {
     "playwright": "^1.65.2"
-  }
+  },
+  "packageManager": "pnpm@10.28.2"
 }

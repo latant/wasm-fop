@@ -26,9 +26,9 @@ find examples -name '*.pdf' -delete
 if [[ "${SKIP_BUILD:-0}" != 1 ]]; then step "build"; node build.js; fi
 [[ -f dist/fop.js.wasm ]] || { echo "dist/ missing; run without SKIP_BUILD"; exit 1; }
 
-step "unit tests";      ./mvnw -q test
+step "unit tests";      ./mvnw -q test dependency:build-classpath -Dmdep.outputFile=target/cp.txt   # also refreshes the host-specific classpath
 step "API tests (wasm)"; node --test test/api.test.js 2>&1 | grep -E '^(✖|ℹ (pass|fail))'
-step "JVM reference";   "$JAVA_HOME/bin/java" -Djava.awt.headless=true -cp "target/classes:$(cat target/cp.txt)" FopJavaMain | grep -E '^(FAIL|OK)' | grep -c '^OK' | sed 's/$/ documents rendered on the JVM/'
+step "JVM reference";   "$JAVA_HOME/bin/java" -Duser.timezone=UTC -Djava.awt.headless=true -cp "target/classes:$(cat target/cp.txt)" FopJavaMain | grep -E '^(FAIL|OK)' | grep -c '^OK' | sed 's/$/ documents rendered on the JVM/'
 step "Node (wasm)";     node test.js | grep -E '^FAIL' || true; W=js OUT=target/compare-node ./scripts/compare.sh | grep -vE ' (same|DIFF) +IDENTICAL$'
 step "browsers (wasm)"; node scripts/browser-test.js ${BROWSERS:-chromium firefox webkit}
 

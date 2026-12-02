@@ -32,8 +32,9 @@ while read -r jvm; do
   diffpages=0; pixels=0
   for p in "$d"/jvm-*.png; do
     q="${p/jvm-/js-}"; [[ -f "$q" ]] || { diffpages=$((diffpages+1)); continue; }
-    ae=$(compare -metric AE "$p" "$q" "${p/jvm-/diff-}" 2>&1 >/dev/null | cut -d' ' -f1); ae=${ae%%.*}
-    [[ "$ae" =~ ^[0-9]+$ ]] || ae=999999
+    # AE = number of differing pixels, printed on stderr. ImageMagick 6 may append warnings and use 1.2e+06 notation.
+    ae=$(compare -quiet -metric AE "$p" "$q" "${p/jvm-/diff-}" 2>&1 >/dev/null | grep -oE '^[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?' | head -1)
+    if [[ -n "$ae" ]]; then ae=$(awk -v v="$ae" 'BEGIN { printf "%d", v }'); else ae=999999; fi
     if [[ "$ae" -gt 0 ]]; then diffpages=$((diffpages+1)); else rm -f "${p/jvm-/diff-}"; fi
     pixels=$((pixels+ae))
   done

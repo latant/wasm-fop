@@ -2,9 +2,11 @@
 
 - **Verification is `npm run verify` (scripts/verify.sh). Work is only done when it exits 0.** Run it after every
   change, before claiming anything works. `SKIP_BUILD=1` reuses `dist/` when only harness/scripts changed.
+  Changes that could affect portability (substitutions, build flags, build.js, Dockerfile): also run
+  `scripts/docker-verify.sh` (Linux build) and keep both green.
 - Success criterion is the **look**: every example must be pixel-identical to the JVM output in Node and in
   Chromium, Firefox and WebKit. Byte identity is informational only.
-- New wasm failures: build with `KEEP_WAT=1`, symbolize with `scripts/wasm-trace.js`. Prefer pure-Java
+- New wasm failures: the `FopError` message usually names the missing native/metadata. Otherwise build with `KEEP_WAT=1`, symbolize with `scripts/wasm-trace.js`. Prefer pure-Java
   replacements on JDK extension points over stubs; stubs must fail loudly, never silently change output.
 - Fixed decisions: full embed (all resources via `setFile`), strict XML (no external entities/DTD/XSLT),
   no output compression for now.
