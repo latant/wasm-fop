@@ -9,7 +9,9 @@
     "test:jvm": "$JAVA_HOME/bin/java -Djava.awt.headless=true -cp target/classes:$(cat target/cp.txt) FopJavaMain",
     "test:wasm": "node test.js",
     "compare": "./scripts/compare.sh",
-    "check": "npm run test:unit && npm run test:jvm && npm run test:wasm && npm run compare"
+    "test:browser": "node scripts/browser-test.js",
+    "serve": "node scripts/browser-test.js --serve",
+    "verify": "./scripts/verify.sh"
   },
   "author": "",
   "license": "Apache-2.0",
@@ -18,5 +20,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }

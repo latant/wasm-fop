@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>wasm-fop browser test</title>
+<style>body{font:14px system-ui;margin:2em} pre{white-space:pre-wrap} .fail{color:#b00}</style>
+<h1>wasm-fop browser test</h1>
+<p>Renders every <code>examples/**/*.fo</code> with <code>dist/fop.mjs</code> in this browser.
+Served by <code>node scripts/browser-test.js --serve</code>.</p>
+<pre id="log"></pre>
+<ul id="out"></ul>
+<script type="module">
+import createFop from '../../dist/fop.mjs';
+
+const logEl = document.getElementById('log');
+const log = (m) => { logEl.textContent += m + '\n'; };
+const toBase64 = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+window.__results = [];
+try {
+  const only = new URLSearchParams(location.search).get('only');
+  const files = await (await fetch('/__manifest.json')).json(); // paths relative to examples/
+  let t = performance.now();
+  const fop = await createFop();
+  log(`startup ${Math.round(performance.now() - t)} ms, ${navigator.userAgent}`);
+  for (const f of files) {
+    const bytes = new Uint8Array(await (await fetch('/examples/' + f)).arrayBuffer());
+    fop.setFile('file:///' + f, bytes);
+  }
+  for (const f of files.filter((f) => f.endsWith('.fo') && (!only || f.includes(only)))) {
+    t = performance.now();
+    const r = { name: f, ok: false };
+    try {
+      const pdf = fop.transform({ input: 'file:///' + f, config: 'file:///config.xconf' });
+      r.ok = true; r.ms = Math.round(performance.now() - t); r.pdf = toBase64(pdf);
+      const li = document.createElement('li');
+      const a = Object.assign(document.createElement('a'), { textContent: `${f} (${r.ms} ms)`, download: f.replace(/\.fo$/, '.pdf'),
+        href: URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })) });
+      li.append(a); document.getElementById('out').append(li);
+    } catch (e) {
+      r.error = String(e && (e.message || e)); log(`FAIL ${f}: ${r.error}`);
+    }
+    window.__results.push(r);
+  }
+  log(`done: ${window.__results.filter((r) => r.ok).length}/${window.__results.length} ok`);
+} catch (e) {
+  window.__fatal = String(e && (e.stack || e)); log('FATAL ' + window.__fatal);
+}
+window.__done = true;
+</script>

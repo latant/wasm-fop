@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Compare every examples/**/X-jvm.pdf (JVM reference) with X-js.pdf (wasm build).
+# Compare every examples/**/X-jvm.pdf (JVM reference) with X-$W.pdf (wasm build; W=js for Node, W=chromium|firefox|webkit for browsers).
 #  1. bytes:  identical after normalizing creation timestamps and the document /ID
 #  2. pixels: rendered with Ghostscript at $DPI, ImageMagick AE (count of differing pixels) per page
 # Exit code 1 if any document is missing, differs in page count, or differs in pixels.
 # Byte differences alone are reported but do not fail (set STRICT_BYTES=1 to fail on them too).
 set -uo pipefail
 DPI="${DPI:-150}"
+W="${W:-js}"
 OUT="${OUT:-target/compare}"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -20,7 +21,7 @@ fail=0; total=0; pixel_ok=0; byte_ok=0
 printf "%-45s %5s %5s %-6s %s\n" FILE PG_J PG_W BYTES PIXELS
 while read -r jvm; do
   total=$((total+1))
-  base="${jvm%-jvm.pdf}"; js="$base-js.pdf"; name="${base#examples/}"; d="$OUT/$name"; mkdir -p "$d"
+  base="${jvm%-jvm.pdf}"; js="$base-$W.pdf"; name="${base#examples/}"; d="$OUT/$name"; mkdir -p "$d"
   if [[ ! -f "$js" ]]; then printf "%-45s %5s %5s %-6s %s\n" "$name" - - - "MISSING wasm output"; fail=1; continue; fi
 
   if cmp -s <(normalize "$jvm") <(normalize "$js"); then bytes=same; byte_ok=$((byte_ok+1)); else bytes=DIFF; [[ "${STRICT_BYTES:-0}" == 1 ]] && fail=1; fi
@@ -40,6 +41,6 @@ while read -r jvm; do
   printf "%-45s %5s %5s %-6s %s\n" "$name" "$pj" "$pw" "$bytes" "$r"
 done < <(find examples -name '*-jvm.pdf' | sort)
 
-echo "pixel-identical: $pixel_ok/$total   byte-identical (normalized): $byte_ok/$total   (${DPI} dpi, diffs in $OUT)"
+echo "[$W] pixel-identical: $pixel_ok/$total   byte-identical (normalized): $byte_ok/$total   (${DPI} dpi, diffs in $OUT)"
 [[ "$total" -gt 0 ]] || { echo "no *-jvm.pdf found; run the JVM harness first"; exit 1; }
 exit $fail

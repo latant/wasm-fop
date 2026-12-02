@@ -1,0 +1,13 @@
+# wasm-fop — working rules
+
+- **Verification is `npm run verify` (scripts/verify.sh). Work is only done when it exits 0.** Run it after every
+  change, before claiming anything works. `SKIP_BUILD=1` reuses `dist/` when only harness/scripts changed.
+- Success criterion is the **look**: every example must be pixel-identical to the JVM output in Node and in
+  Chromium, Firefox and WebKit. Byte identity is informational only.
+- New wasm failures: build with `KEEP_WAT=1`, symbolize with `scripts/wasm-trace.js`. Prefer pure-Java
+  replacements on JDK extension points over stubs; stubs must fail loudly, never silently change output.
+- Fixed decisions: full embed (all resources via `setFile`), strict XML (no external entities/DTD/XSLT),
+  no output compression for now.
+- Commits: author `latant` only, no co-author or tool attribution lines. Work on `main`.
+- Metadata: regenerate with `scripts/gen-metadata.sh`; hand-written entries go in
+  `src/main/resources/META-INF/native-image/dev.latanti/wasm-fop/`.

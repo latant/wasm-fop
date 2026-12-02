@@ -27,12 +27,16 @@ if (bootstrap < 0 || !raw.slice(bootstrap).includes('GraalVM.run(load_cmd_args()
 }
 raw = raw.slice(0, bootstrap);
 
-const header = `'use strict';
-module.exports = async function createFop() {
+// One factory body, emitted as CommonJS (Node) and as an ES module (browsers, bundlers).
+const factory = (defaultWasmPath) => `
+async function createFop(options = {}) {
 let FOP_RESULT, FOP_FILE_SETTER, FOP_FILE_REMOVER, FOP_FILES_CLEARER, FOP_TRANSFORMER;
-`;
-const footer = `
-const vm = await GraalVM.run([], new GraalVM.Config());
+` + raw + `
+const config = new GraalVM.Config();
+const wasmPath = options.wasmPath ?? ${defaultWasmPath};
+if (wasmPath) config.wasm_path = String(wasmPath);
+const vm = await GraalVM.run([], config);
+
 
 // Bytes cross the boundary as Latin-1 strings (1 char = 1 byte). Do NOT use TextDecoder('iso-8859-1'):
 // per the WHATWG Encoding spec that label means windows-1252 and corrupts bytes 0x80-0x9F.
@@ -67,6 +71,9 @@ return {
 `;
 
 mkdirSync('dist', { recursive: true });
-writeFileSync('dist/fop.js', header + raw + footer);
+// Node: the loader finds <this file>.wasm via __filename. Browser: wasm URL relative to the module (import.meta.url),
+// because document.currentScript is gone by the time the async factory runs.
+writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\n');
+writeFileSync('dist/fop.mjs', factory("new URL('./fop.js.wasm', import.meta.url).href") + 'export default createFop;\n');
 copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
-console.log('wrote dist/fop.js, dist/fop.js.wasm');
+console.log('wrote dist/fop.js (CommonJS), dist/fop.mjs (ES module), dist/fop.js.wasm');
