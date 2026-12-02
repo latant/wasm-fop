@@ -8,3 +8,4 @@ svm_err_*.md
 fop.js
 fop.js.wasm
 fop.js.wat
+.pnpm-store/
