@@ -27,6 +27,15 @@ if (bootstrap < 0 || !raw.slice(bootstrap).includes('GraalVM.run(load_cmd_args()
 }
 raw = raw.slice(0, bootstrap);
 
+// The loader always fetches config.wasm_path. Let callers pass the wasm themselves (bytes or a compiled
+// WebAssembly.Module, option `wasm`): no fetch, and a new instance can start without any network access.
+const loadWasm = 'const wasmPath = config.wasm_path || runtime.getCurrentFile() + ".wasm";\n    const file = await runtime.fetchData(wasmPath);\n    const result = await WebAssembly.instantiate(file, wasmImports);';
+if (!raw.includes(loadWasm)) throw new Error('GraalVM loader layout changed: wasm loading not found, update build.js');
+raw = raw.replace(loadWasm, `const source = config.wasm_source;
+    const result = source instanceof WebAssembly.Module
+      ? { instance: await WebAssembly.instantiate(source, wasmImports) }
+      : await WebAssembly.instantiate(source ?? await runtime.fetchData(config.wasm_path || runtime.getCurrentFile() + ".wasm"), wasmImports);`);
+
 // One factory body, emitted as CommonJS (Node) and as an ES module (browsers, bundlers).
 const factory = (defaultWasmPath) => `
 /** Error thrown by wasm-fop. type/causes describe the Java exception chain; events are FOP's warnings/errors. */
@@ -47,8 +56,16 @@ let FOP_RESULT, FOP_ERROR, FOP_EVENTS, FOP_FILE_SETTER, FOP_FILE_REMOVER, FOP_FI
   FOP_LOG_LEVEL_SETTER;
 ` + raw + `
 const config = new GraalVM.Config();
-const wasmPath = options.wasmPath ?? ${defaultWasmPath};
+// default path only when no bytes/module are given (inside a blob: worker import.meta.url can't resolve it)
+const wasmPath = options.wasmPath ?? (options.wasm === undefined ? ${defaultWasmPath} : undefined);
 if (wasmPath) config.wasm_path = String(wasmPath);
+if (options.wasm !== undefined) {
+  const w = options.wasm;
+  if (!(w instanceof WebAssembly.Module || w instanceof ArrayBuffer || ArrayBuffer.isView(w))) {
+    throw new TypeError('createFop: options.wasm must be a WebAssembly.Module, an ArrayBuffer or a typed array');
+  }
+  config.wasm_source = w;
+}
 const vm = await GraalVM.run([], config);
 
 // Bytes cross the boundary as Latin-1 strings (1 char = 1 byte). Do NOT use TextDecoder('iso-8859-1'):
@@ -81,33 +98,61 @@ function call(what, fn, events = []) {
 const requireString = (name, v) => {
   if (typeof v !== 'string' || v === '') throw new TypeError(\`\${name} must be a non-empty string (a URI like file:///doc.fo)\`);
 };
+// 'doc.fo' and '/img/a.png' mean file:///doc.fo and file:///img/a.png (the default config's base is file:///)
+const toUri = (name, v) => {
+  requireString(name, v);
+  return /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : 'file:///' + v.replace(/^\\/+/, '');
+};
+const toBytes = (data) => {
+  if (data instanceof Uint8Array) return data;
+  if (typeof data === 'string') return new TextEncoder().encode(data);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  throw new TypeError('data must be a Uint8Array, an ArrayBuffer, a typed array or a string (stored as UTF-8)');
+};
+// Used when transform() gets no config: resources under file:///, no system fonts (only the 14 standard PDF fonts
+// unless you configure your own), no stream compression and no sRGB output intent (both not available in wasm yet).
+const DEFAULT_CONFIG_URI = 'file:///.wasm-fop/default.xconf';
+const DEFAULT_CONFIG = '<?xml version="1.0"?><fop version="1.0"><base>file:///</base><font-base>file:///</font-base>' +
+  '<use-cache>false</use-cache><renderers><renderer mime="application/pdf">' +
+  '<disable-srgb-colorspace>true</disable-srgb-colorspace><filterList><value>null</value></filterList>' +
+  '</renderer></renderers></fop>';
 
 const fop = {
   vm,
   FopError,
-  /** Register a resource (FO input, config, font, image) under a URI, e.g. file:///graphics/logo.png */
-  setFile(uri, bytes) {
-    requireString('uri', uri);
-    if (!(bytes instanceof Uint8Array)) throw new TypeError('bytes must be a Uint8Array');
-    call('setFile', () => FOP_FILE_SETTER({ name: uri, content: bytesToLatin1(bytes) }));
+  /**
+   * Register a resource (FO input, config, font, image) under a URI, e.g. file:///graphics/logo.png
+   * (or 'graphics/logo.png'). data: Uint8Array, ArrayBuffer, typed array, or a string (stored as UTF-8).
+   */
+  setFile(uri, data) {
+    const u = toUri('uri', uri);
+    const bytes = toBytes(data);
+    call('setFile', () => FOP_FILE_SETTER({ name: u, content: bytesToLatin1(bytes) }));
   },
-  removeFile(uri) { requireString('uri', uri); call('removeFile', () => FOP_FILE_REMOVER(uri)); },
+  removeFile(uri) { const u = toUri('uri', uri); call('removeFile', () => FOP_FILE_REMOVER(u)); },
   clearFiles() { call('clearFiles', () => FOP_FILES_CLEARER()); },
   /** Java-side console logging: 'off' (default), 'error', 'warn', 'info', 'debug' (also prints stack traces). */
   setLogLevel(level) { requireString('level', level); call('setLogLevel', () => FOP_LOG_LEVEL_SETTER(level)); },
   /**
-   * Render to PDF. opts = { input, config, onEvent?, failOnError? }.
-   *  input/config: URIs registered with setFile.
+   * Render to PDF. opts = { input, config?, onEvent?, failOnError? }.
+   *  input/config: URIs registered with setFile. Without config, a built-in default is used (see DEFAULT_CONFIG).
    *  onEvent(event): called for each FOP warning/error ({ severity: 'WARN'|'ERROR'|'FATAL', id, message, line, column, cause }).
    *  failOnError: throw a FopError if FOP reported any ERROR/FATAL event (e.g. a missing image) instead of
    *               returning a PDF that silently lacks that content.
    * Returns the PDF as Uint8Array; throws FopError on failure.
    */
   transform(opts) {
-    if (opts === null || typeof opts !== 'object') throw new TypeError('transform expects { input, config }');
-    const { input, config: configUri, onEvent, failOnError = false } = opts;
-    requireString('input', input);
-    requireString('config', configUri);
+    if (opts === null || typeof opts !== 'object') throw new TypeError('transform expects { input, config? }');
+    const { onEvent, failOnError = false } = opts;
+    const input = toUri('input', opts.input);
+    let configUri;
+    if (opts.config === undefined) {
+      configUri = DEFAULT_CONFIG_URI;
+      call('setFile', () => FOP_FILE_SETTER({ name: configUri, content: DEFAULT_CONFIG }));
+    } else {
+      configUri = toUri('config', opts.config);
+    }
     FOP_RESULT = undefined;
     FOP_EVENTS = undefined;
     let error;
@@ -137,7 +182,7 @@ return fop;
 mkdirSync('dist', { recursive: true });
 // Node: the loader finds <this file>.wasm via __filename. Browser: wasm URL relative to the module (import.meta.url),
 // because document.currentScript is gone by the time the async factory runs.
-writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\nmodule.exports.FopError = FopError;\n');
+writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\nmodule.exports.createFop = createFop;\nmodule.exports.default = createFop;\nmodule.exports.FopError = FopError;\n');
 writeFileSync('dist/fop.mjs', factory("new URL('./fop.js.wasm', import.meta.url).href") + 'export default createFop;\nexport { createFop, FopError };\n');
 copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
 console.log('wrote dist/fop.js (CommonJS), dist/fop.mjs (ES module), dist/fop.js.wasm');

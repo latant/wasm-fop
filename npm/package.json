@@ -1,0 +1,25 @@
+{
+  "name": "wasm-fop",
+  "version": "0.1.0",
+  "description": "Apache FOP 2.11 compiled to WebAssembly: XSL-FO to PDF in the browser and Node, no JVM, no server. Output pixel-identical to FOP on the JVM.",
+  "keywords": ["pdf", "xsl-fo", "xslfo", "fop", "apache-fop", "wasm", "webassembly", "typesetting", "pdf-generation", "browser"],
+  "homepage": "https://latant.github.io/wasm-fop/",
+  "repository": { "type": "git", "url": "git+https://github.com/latant/wasm-fop.git" },
+  "bugs": { "url": "https://github.com/latant/wasm-fop/issues" },
+  "license": "Apache-2.0",
+  "author": "latant",
+  "main": "./dist/fop.js",
+  "module": "./dist/fop.mjs",
+  "types": "./index.d.cts",
+  "exports": {
+    ".": {
+      "import": { "types": "./index.d.mts", "default": "./dist/fop.mjs" },
+      "require": { "types": "./index.d.cts", "default": "./dist/fop.js" }
+    },
+    "./fop.js.wasm": "./dist/fop.js.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist/", "index.d.mts", "index.d.cts", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/"],
+  "sideEffects": false,
+  "engines": { "node": ">=22" }
+}

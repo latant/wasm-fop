@@ -135,7 +135,7 @@ function addFile(uri, bytes) {
     // Unedited files are sent with their original bytes (exact). Edited files are sent as UTF-8, with the
     // XML declaration rewritten to say so (TextEncoder can only produce UTF-8).
     const file = { uri, model, original: bytes, version: model.getAlternativeVersionId(), encoding };
-    model.onDidChangeContent(() => { dirty = true; });
+    model.onDidChangeContent(() => { dirty = true; if (engineReady && !engine) startEngine().then(scheduleIdleStop, () => {}); });
     files.set(uri, file);
   } else {
     files.set(uri, { uri, bytes });
@@ -323,27 +323,70 @@ ui.newBtn.onclick = () => {
 };
 
 // ---------- engine ----------
-const worker = new Worker(new URL('./fop-worker.js', import.meta.url), { type: 'module' });
-let engineReady = false;
+// The wasm bytes and the worker script are fetched once at page load and kept in memory (about 29 MB). The engine
+// worker holds the compiled code and the Java heap (several hundred MB), so it is stopped after ENGINE_IDLE_MS
+// without rendering and started again from memory (no network) when you edit or render.
+const ENGINE_IDLE_MS = 60000;
+const engineAssets = Promise.all([
+  fetch(asset('./engine/fop.js.wasm')).then((r) => { if (!r.ok) throw new Error(`engine: HTTP ${r.status}`); return r.arrayBuffer(); }),
+  fetch(asset('./fop-worker.js')).then((r) => { if (!r.ok) throw new Error(`engine worker: HTTP ${r.status}`); return r.blob(); }),
+]).then(([wasm, script]) => ({ wasm, url: URL.createObjectURL(new Blob([script], { type: 'text/javascript' })) }));
+let engineReady = false; // assets loaded and the first engine started: rendering is possible
+let engine = null;       // { worker, ready: Promise } while running
+let engineStarts = 0;
+let idleTimer = null;
 let seq = 0;
 const pending = new Map();
-const readyPromise = new Promise((resolve) => {
-  worker.onmessage = ({ data }) => {
-    if (data.type === 'ready') {
-      engineReady = true;
-      setStatus(`Engine ready (${(data.ms / 1000).toFixed(1)} s)`, 'ok');
-      refresh();
-      resolve();
-    } else if (data.type === 'fatal') {
-      setStatus('Engine failed to load: ' + data.message, 'error');
-      showMessages([{ severity: 'ERROR', message: 'Engine failed to load: ' + data.message }]);
-    } else if (data.type === 'result') {
-      pending.get(data.id)?.(data);
-      pending.delete(data.id);
-    }
-  };
-});
-worker.onerror = (e) => setStatus('Engine worker error: ' + (e.message || e), 'error');
+
+function startEngine() {
+  if (engine) return engine.ready;
+  const current = {};
+  current.ready = engineAssets.then(({ wasm, url }) => new Promise((resolve, reject) => {
+    if (engine !== current) return reject(new Error('engine stopped'));
+    const worker = new Worker(url, { type: 'module' });
+    current.worker = worker;
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'ready') {
+        engineStarts++;
+        if (!engineReady) {
+          engineReady = true;
+          setStatus(`Engine ready (${(data.ms / 1000).toFixed(1)} s)`, 'ok');
+          refresh();
+        }
+        resolve();
+      } else if (data.type === 'fatal') {
+        reject(new Error(data.message));
+      } else if (data.type === 'result') {
+        pending.get(data.id)?.(data);
+        pending.delete(data.id);
+      }
+    };
+    worker.onerror = (e) => reject(new Error(e.message || 'engine worker error'));
+    worker.postMessage({ type: 'init', wasm }); // a copy: the page keeps its bytes for the next start
+  }));
+  current.ready.catch((e) => {
+    if (engine !== current) return; // stopped while starting
+    engine = null;
+    setStatus('Engine failed to load: ' + e.message, 'error');
+    showMessages([{ severity: 'ERROR', message: 'Engine failed to load: ' + e.message }]);
+  });
+  engine = current;
+  return current.ready;
+}
+
+function stopEngine() {
+  clearTimeout(idleTimer);
+  if (!engine || !engine.worker || pending.size) return false; // nothing to stop, still starting, or rendering
+  engine.worker?.terminate();
+  engine = null;
+  return true;
+}
+
+function scheduleIdleStop() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (stopEngine()) setStatus('Engine paused to free memory; it restarts when you edit or render'); }, ENGINE_IDLE_MS);
+}
+const readyPromise = startEngine().then(() => scheduleIdleStop(), () => {});
 
 function fileBytes(f) {
   if (!f.model) return f.bytes.slice();
@@ -362,13 +405,22 @@ async function render() {
     return null;
   }
   ui.render.disabled = true;
+  clearTimeout(idleTimer);
+  if (!engine) setStatus('Starting engine…');
+  try {
+    await startEngine();
+  } catch {
+    ui.render.disabled = false;
+    return null;
+  }
   setStatus('Rendering…');
   const payload = [...files.values()].map((f) => ({ uri: f.uri, bytes: fileBytes(f).buffer }));
   const id = ++seq;
   const result = await new Promise((resolve) => {
     pending.set(id, resolve);
-    worker.postMessage({ id, type: 'render', files: payload, input: mainUri, config: CONFIG_URI }, payload.map((p) => p.bytes));
+    engine.worker.postMessage({ id, type: 'render', files: payload, input: mainUri, config: CONFIG_URI }, payload.map((p) => p.bytes));
   });
+  scheduleIdleStop();
   lastResult = result;
   ui.render.disabled = false;
   markErrors(result);
@@ -516,6 +568,9 @@ function escapeHtml(s) {
 window.__playground = {
   monaco, editor, files,
   get ready() { return engineReady; },
+  get engineRunning() { return !!engine; },
+  get engineStarts() { return engineStarts; },
+  stopEngine,
   get lastResult() { return lastResult; },
   get mainUri() { return mainUri; },
   get previewPages() { return previewPages; },

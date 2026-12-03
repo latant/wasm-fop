@@ -2,7 +2,8 @@
 //  1. page loads, Monaco editor + engine worker start, the welcome document renders automatically
 //  2. every example is loaded and rendered through the playground (one via the real <select>), the PDFs are
 //     written to examples/**/X-site-<browser>.pdf and pixel-compared against the JVM output (scripts/compare.sh)
-//     each example is then rendered once more with request tracking: a render must make no network request
+//     each example is then rendered once more with request tracking: a render must make no network request,
+//     also not when the engine was stopped (idle) and has to restart
 //  3. error flow: broken FO → error message with line link in the messages panel, click jumps to the line
 //  4. import flow: file input with an .fo + image, render via Ctrl/Cmd+Enter, no error events
 //  5. docs page: links to the GitHub repo and the Apache FOP documentation
@@ -24,6 +25,14 @@ function check(cond, msg) {
 
 async function testBrowser(pw, name, base) {
   const browser = await pw[name].launch();
+  try {
+    return await runFlows(browser, name, base);
+  } finally {
+    await browser.close(); // also on failure, otherwise the open browser keeps the process alive
+  }
+}
+
+async function runFlows(browser, name, base) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   const page = await context.newPage();
   const pageErrors = [];
@@ -32,7 +41,8 @@ async function testBrowser(pw, name, base) {
   // a render (FOP + pdf.js preview) must not touch the network; requests while `rendering` are failures
   let rendering = null;
   const renderRequests = [];
-  page.on('request', (r) => { if (rendering) renderRequests.push(`${rendering}: ${r.method()} ${r.url()}`); });
+  // blob:/data: URLs are in-memory (Chromium reports the engine worker's blob: script as a request); not network
+  page.on('request', (r) => { if (rendering && !/^(blob|data):/.test(r.url())) renderRequests.push(`${rendering}: ${r.method()} ${r.url()}`); });
   const t0 = Date.now();
 
   // 1. load + welcome render
@@ -82,6 +92,17 @@ async function testBrowser(pw, name, base) {
     rendered++;
   }
 
+  // 2a. idle engine stop: the next render restarts the engine from memory (wasm bytes + blob: worker), no network
+  rendering = 'render after engine stop';
+  const recycle = await page.evaluate(async () => {
+    const p = window.__playground;
+    const starts = p.engineStarts;
+    const stopped = p.stopEngine();
+    const res = await p.render();
+    return { stopped, ok: !!(res && res.ok), restarted: p.engineStarts === starts + 1, running: p.engineRunning };
+  });
+  rendering = null;
+  check(recycle.stopped && recycle.ok && recycle.restarted && recycle.running, `engine restart failed: ${JSON.stringify(recycle)}`);
   check(renderRequests.length === 0, `network requests during renders:\n  ${renderRequests.slice(0, 10).join('\n  ')}`);
 
   // 2b. non-UTF-8 document edited in the editor: re-encoded as UTF-8, characters must survive
@@ -139,7 +160,6 @@ async function testBrowser(pw, name, base) {
     check(await page.locator('#' + id).count() === 1, `docs: section #${id} missing`);
   }
 
-  await browser.close();
   check(pageErrors.length === 0, `uncaught page errors: ${pageErrors.join(' | ')}`);
   return { rendered, startup };
 }

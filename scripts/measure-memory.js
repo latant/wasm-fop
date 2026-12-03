@@ -70,6 +70,13 @@ async function measureBrowser(pw, name, base) {
     for (const doc of manifest.documents) await page.evaluate((p) => window.__playground.loadExample(p), doc.path);
     await snap(round === 1 ? `after all ${manifest.documents.length} examples` : 'after a second round');
   }
+  // what the idle stop gives back (the site stops the engine after 60 s without rendering)
+  const stopped = await page.evaluate(() => window.__playground.stopEngine());
+  if (!stopped) throw new Error(`${name}: engine could not be stopped`);
+  await new Promise((r) => setTimeout(r, 3000));
+  await snap('engine stopped (idle)');
+  await page.evaluate(() => window.__playground.render());
+  await snap('restarted, one render');
   await browser.close();
   return rows;
 }

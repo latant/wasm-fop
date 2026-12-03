@@ -46,13 +46,15 @@
     </nav>
 
     <h2 id="quick-start">1. Quick start</h2>
-    <p>Build the engine from the repository (<code>npm run build</code>, see the
-      <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>). You get
-      <code>dist/fop.js</code> (CommonJS, Node), <code>dist/fop.mjs</code> (ES module, browsers and bundlers) and
-      <code>dist/fop.js.wasm</code> (about 29 MB, about 7 MB with brotli).</p>
+    <p>Install the <a href="https://www.npmjs.com/package/wasm-fop" target="_blank" rel="noopener">npm package</a>
+      (<code>npm install wasm-fop</code>; ES module, CommonJS and TypeScript types), or import it from a CDN without
+      installing anything: <code>import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.0/dist/fop.mjs'</code>.
+      The engine, <code>fop.js.wasm</code>, is about 29 MB (about 7 MB with brotli) and is loaded from next to the
+      module. To build it yourself, see the
+      <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>.</p>
     <h3>Browser</h3>
 <pre><code>&lt;script type="module"&gt;
-  import createFop from './fop.mjs';            // fop.js.wasm is loaded from the same directory
+  import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.0/dist/fop.mjs';  // or 'wasm-fop' with a bundler
   const fop = await createFop();                 // or createFop({ wasmPath: '/assets/fop.js.wasm' })
   const bytes = async (url) =&gt; new Uint8Array(await (await fetch(url)).arrayBuffer());
 
@@ -70,7 +72,7 @@
       <code>.wasm</code> as <code>application/wasm</code>.</p>
     <h3>Node (22 or later)</h3>
 <pre><code>const fs = require('fs');
-const createFop = require('./dist/fop.js');
+const createFop = require('wasm-fop');
 
 const fop = await createFop();
 fop.setFile('file:///config.xconf', fs.readFileSync('config.xconf'));
@@ -116,13 +118,20 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
     <h2 id="api">3. API reference</h2>
     <table>
       <tr><th>Call</th><th>Description</th></tr>
-      <tr><td><code>await createFop(options?)</code></td><td>Loads and instantiates the engine (about 0.4 s after download). Options:
-        <code>wasmPath</code> (URL/path of <code>fop.js.wasm</code>) and <code>logLevel</code> (see <code>setLogLevel</code>).
-        Create one instance per worker and reuse it.</td></tr>
-      <tr><td><code>fop.setFile(uri, bytes)</code></td><td>Registers or replaces a resource. <code>bytes</code> is a <code>Uint8Array</code>.</td></tr>
+      <tr><td><code>await createFop(options?)</code></td><td>Loads and instantiates the engine (about 0.35 s after download). Options:
+        <code>wasmPath</code> (URL/path of <code>fop.js.wasm</code>), <code>wasm</code> (the engine itself as bytes
+        or a compiled <code>WebAssembly.Module</code>: nothing is fetched, see below) and <code>logLevel</code>
+        (see <code>setLogLevel</code>). Create one instance per worker and reuse it. An instance holds a few hundred MB
+        (mostly compiled code); to give it back, end its worker and start a new one when needed. Keep the wasm bytes
+        and pass them as <code>wasm</code> so the restart needs no network. Keeping a compiled
+        <code>WebAssembly.Module</code> instead restarts faster, but also keeps the compiled code in memory.</td></tr>
+      <tr><td><code>fop.setFile(uri, data)</code></td><td>Registers or replaces a resource. Data: <code>Uint8Array</code>, <code>ArrayBuffer</code>, a typed array,
+        or a string (stored as UTF-8). A name without a scheme means <code>file:///</code> plus the name:
+        <code>'graphics/logo.png'</code> is <code>file:///graphics/logo.png</code>.</td></tr>
       <tr><td><code>fop.removeFile(uri)</code>, <code>fop.clearFiles()</code></td><td>Removes one or all registered resources.</td></tr>
-      <tr><td><code>fop.transform({ input, config, onEvent?, failOnError? })</code></td><td>Renders <code>input</code> (URI of the .fo) with
-        the configuration at <code>config</code>. Returns the PDF as <code>Uint8Array</code> and throws <code>FopError</code> on failure.
+      <tr><td><code>fop.transform({ input, config?, onEvent?, failOnError? })</code></td><td>Renders <code>input</code> (URI of the .fo) with
+        the configuration at <code>config</code>. Without <code>config</code>, a built-in default is used (the 14
+        standard PDF fonts, no compression). Returns the PDF as <code>Uint8Array</code> and throws <code>FopError</code> on failure.
         <code>onEvent(event)</code> receives FOP's warnings and errors. With <code>failOnError: true</code>, any error event
         throws instead of returning a PDF with content missing.</td></tr>
       <tr><td><code>fop.setLogLevel(level)</code></td><td>Java console logging: <code>'off'</code> (default), <code>'error'</code>,
@@ -178,6 +187,8 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         A render makes no network request at all: the engine works on the files in memory, and the preview's
         pdf.js data (standard fonts, image decoders) is fetched once when the page loads. Network requests only
         happen when the page loads and when you pick an example (to download its files).</li>
+      <li>After 60 seconds without rendering, the engine is stopped to free its memory (several hundred MB). It
+        starts again from memory, without network, as soon as you edit or render (about half a second).</li>
     </ul>
 
     <h2 id="constraints">6. Differences from FOP on the JVM</h2>

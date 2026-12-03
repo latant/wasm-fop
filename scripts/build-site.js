@@ -66,12 +66,15 @@ const rel = (p) => path.relative(examples, p).split(path.sep).join('/');
   fs.writeFileSync(path.join(out, 'pdfjs/preload.json'), JSON.stringify(preload));
   await esbuild.build({ ...common, entryPoints: { 'editor.worker': path.join(monacoDir, 'esm/vs/editor/editor.worker.js') }, outdir: out });
 
-  // static pages and the engine worker (not bundled: it imports the engine module as-is)
-  for (const f of ['index.html', 'docs.html', 'src/fop-worker.js', 'src/style.css', 'src/favicon.svg']) {
+  // engine worker: worker + engine loader in one file. The app loads it and the wasm once, keeps both in memory
+  // and starts (and restarts, see app.js) the worker from a blob: URL, so starting an engine needs no network.
+  await esbuild.build({ ...common, entryPoints: { 'fop-worker': path.join(src, 'src/fop-worker.js') }, outdir: out,
+    alias: { 'wasm-fop': path.join(root, 'dist/fop.mjs') } });
+  fs.copyFileSync(path.join(root, 'dist/fop.js.wasm'), path.join(out, 'engine/fop.js.wasm'));
+
+  for (const f of ['index.html', 'docs.html', 'src/style.css', 'src/favicon.svg']) {
     fs.copyFileSync(path.join(src, f), path.join(out, path.basename(f)));
   }
-  fs.copyFileSync(path.join(root, 'dist/fop.mjs'), path.join(out, 'engine/fop.mjs'));
-  fs.copyFileSync(path.join(root, 'dist/fop.js.wasm'), path.join(out, 'engine/fop.js.wasm'));
 
   // examples + manifest. Shared resources loaded with every example: the config, root-level fonts and the
   // images the examples reference (XSLT sources, READMEs etc. are left out).

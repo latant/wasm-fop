@@ -16,6 +16,11 @@
   non-PDF output formats; wasm-only build options can't go there, they are in `pom.xml`).
 - Memory/size: after changes that may affect them (build options, substitutions, metadata, dependencies), run
   `node scripts/measure-memory.js` and update the README "Memory" section. Not part of verify (noisy).
+- npm package (`npm/`, name `wasm-fop`): built by `scripts/build-npm.js`, tested from the packed tarball by
+  `scripts/npm-test.js` (both part of verify). Publish exactly that tested tarball:
+  `npm publish target/npm/wasm-fop-<version>.tgz` (bump `npm/package.json` version first; never publish the repo root,
+  it is private). API changes go into `build.js` and `npm/index.d.mts` together. CDNs (jsDelivr, unpkg, esm.sh) serve
+  every published version automatically.
 - Showcase site (`site/`): any change there (or to `dist/` API/behaviour it uses) must pass `node scripts/site-test.js`
   (part of verify): preview, every example pixel-compared, no network request during any render (a selling point: no server
   involved in rendering), error/import flows, docs, in all 3 browsers. `.github/workflows/pages.yml` only builds and

@@ -7,6 +7,8 @@
 #   5. Node (wasm)        same documents with dist/fop.js → *-js.pdf, pixel-compared with the JVM output
 #   6. browsers (wasm)    same documents in Chromium, Firefox, WebKit with dist/fop.mjs, pixel-compared, + error check
 #   7. showcase site      site/dist built and driven in the 3 browsers: preview, all examples (pixel-compared), errors, import, docs
+#   8. npm package        npm/ packed (target/npm/*.tgz) and installed into a fresh project: Node CJS/ESM, TypeScript,
+#                         CDN-style browser use (page + worker) and a Vite build in the 3 browsers
 # The criterion is the *look*: any differing pixel (Ghostscript render, DPI=150 default), page-count mismatch,
 # missing output or render failure fails. Byte differences are only reported (STRICT_BYTES=1 to enforce).
 set -euo pipefail
@@ -33,5 +35,6 @@ step "JVM reference";   "$JAVA_HOME/bin/java" -Duser.timezone=UTC -Djava.awt.hea
 step "Node (wasm)";     node test.js | grep -E '^FAIL' || true; W=js OUT=target/compare-node ./scripts/compare.sh | grep -vE ' (same|DIFF) +IDENTICAL$'
 step "browsers (wasm)"; node scripts/browser-test.js ${BROWSERS:-chromium firefox webkit}
 step "showcase site";  node scripts/site-test.js ${BROWSERS:-chromium firefox webkit}
+step "npm package";    node scripts/build-npm.js && node scripts/npm-test.js ${BROWSERS:-chromium firefox webkit}
 
-step "VERIFIED: all documents render and look identical to the JVM in Node, all browsers and the showcase site"
+step "VERIFIED: all documents render and look identical to the JVM in Node, all browsers and the showcase site; the npm package works"

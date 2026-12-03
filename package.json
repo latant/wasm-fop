@@ -1,6 +1,7 @@
 {
-  "name": "wasm-fop",
-  "version": "1.0.0",
+  "name": "wasm-fop-dev",
+  "private": true,
+  "version": "0.0.0",
   "description": "Apache FOP (XSL-FO to PDF) compiled to WebAssembly with GraalVM Web Image",
   "main": "dist/fop.js",
   "scripts": {
@@ -28,7 +29,9 @@
     "esbuild": "^0.28.2",
     "monaco-editor": "0.58.0",
     "pdfjs-dist": "6.5.438",
-    "playwright": "^1.65.2"
+    "playwright": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   },
   "packageManager": "pnpm@10.28.2"
 }

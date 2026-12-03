@@ -23,6 +23,18 @@ write, for people and for coding agents alike.
 **Node and in Chromium, Firefox and WebKit**. In every runtime they are **pixel-identical** to stock FOP on the JVM.
 55/65 are also byte-identical once timestamps are removed (see [Verification](#verification)).
 
+## Install
+
+```bash
+npm install wasm-fop
+```
+
+Or straight from a CDN in the browser, no install:
+`import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.0/dist/fop.mjs'` (also on unpkg and esm.sh; the
+wasm is loaded from the same place). The package (`npm/`, built by `scripts/build-npm.js`) contains the engine, ESM and
+CommonJS entry points, TypeScript types and the licenses of everything compiled in. Its README is
+[npm/README.md](npm/README.md).
+
 ## Usage
 
 Node (CommonJS, `dist/fop.js`):
@@ -38,7 +50,8 @@ const pdf = fop.transform({ input: 'file:///doc.fo', config: 'file:///config.xco
 fop.removeFile('file:///doc.fo'); fop.clearFiles();
 ```
 
-Browser (ES module, `dist/fop.mjs`; `fop.js.wasm` is loaded from the same directory, or pass `{ wasmPath }`):
+Browser (ES module, `dist/fop.mjs`; `fop.js.wasm` is loaded from the same directory, or pass `{ wasmPath }`, or the
+engine itself as `{ wasm }`: bytes or a compiled `WebAssembly.Module`, then nothing is fetched):
 
 ```html
 <script type="module">
@@ -104,6 +117,10 @@ memory. The preview uses one pdf.js worker for the page's lifetime, and its data
 colour decoders, listed in `pdfjs/preload.json`) are fetched once at page load and handed to pdf.js from memory.
 Network requests happen only at page load and when an example is picked (to download its files).
 
+The engine worker is stopped after 60 s without rendering, which gives back its memory (compiled code and Java
+heap, several hundred MB, see [Memory](#memory)). The page keeps the wasm bytes (29 MB) and the bundled worker
+script (`fop-worker.js`, started from a `blob:` URL), so the restart on the next edit or render also needs no network.
+
 ```bash
 npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 29 MB, app 4.6 MB)
 npm run site:serve                  # http://127.0.0.1:8090/
@@ -113,7 +130,8 @@ npm run site:serve                  # http://127.0.0.1:8090/
 `scripts/site-test.js` (part of `npm run verify`) drives the built site in Chromium, Firefox and WebKit:
 - visible preview
 - every example loaded and rendered through the UI, pixel-compared against the JVM
-- every example rendered a second time with request tracking: any network request during a render fails the test
+- every example rendered a second time with request tracking: any network request during a render fails the test,
+  also after the engine was stopped (idle) and has to restart
 - an ISO-8859-1 document edited and re-rendered
 - the error flow (message, line link, editor marker) and the import flow
 - the docs page

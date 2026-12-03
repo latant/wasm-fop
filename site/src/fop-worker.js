@@ -1,21 +1,28 @@
-// Runs the wasm-fop engine in a Web Worker so rendering never blocks the editor.
+// Runs the wasm-fop engine in a Web Worker so rendering never blocks the editor. Bundled with the engine loader by
+// scripts/build-site.js; the app starts it from a blob: URL and hands over the wasm bytes, so it fetches nothing.
 // Protocol:
-//   -> { id, type: 'render', files: [{ uri, bytes: ArrayBuffer }], input, config }
+//   -> { type: 'init', wasm: ArrayBuffer }
 //   <- { type: 'ready', ms } | { type: 'fatal', message }
+//   -> { id, type: 'render', files: [{ uri, bytes: ArrayBuffer }], input, config }
 //   <- { id, type: 'result', ok: true, pdf: ArrayBuffer, events, ms }
 //   <- { id, type: 'result', ok: false, error: { message, type, line, column, causes }, events, ms }
-import createFop from './engine/fop.mjs';
+import createFop from 'wasm-fop';
 
 let fop;
-const started = performance.now();
-const ready = createFop()
-  .then((instance) => {
-    fop = instance;
+let ready;
+
+async function init(wasm) {
+  const started = performance.now();
+  try {
+    fop = await createFop({ wasm });
     self.postMessage({ type: 'ready', ms: Math.round(performance.now() - started) });
-  })
-  .catch((e) => self.postMessage({ type: 'fatal', message: String((e && e.message) || e) }));
+  } catch (e) {
+    self.postMessage({ type: 'fatal', message: String((e && e.message) || e) });
+  }
+}
 
 self.onmessage = async ({ data }) => {
+  if (data.type === 'init') { ready = init(data.wasm); return; }
   if (data.type !== 'render') return;
   await ready;
   if (!fop) return;

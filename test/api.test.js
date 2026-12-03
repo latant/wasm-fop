@@ -85,9 +85,9 @@ test('external entity is not loaded, reported as warning event', () => {
 });
 
 test('argument validation: TypeError before entering wasm', () => {
-  assert.throws(() => fop.setFile('file:///x', 'not bytes'), TypeError);
+  assert.throws(() => fop.setFile('file:///x', 42), TypeError);
   assert.throws(() => fop.setFile('', new Uint8Array(1)), TypeError);
-  assert.throws(() => fop.transform({ input: 'file:///t.fo' }), TypeError);
+  assert.throws(() => fop.transform({ input: 42 }), TypeError);
   assert.throws(() => fop.transform(), TypeError);
   assert.throws(() => fop.setLogLevel('loud'), { name: 'FopError', message: /Unknown log level/ });
 });
@@ -96,4 +96,32 @@ test('instance stays usable after errors', () => {
   assert.throws(() => render(new TextEncoder().encode('<broken')));
   const pdf = render(fo('<fo:block>again</fo:block>'));
   assert.equal(new TextDecoder().decode(pdf.subarray(0, 5)), '%PDF-');
+});
+
+test('createFop({ wasm }): starts from bytes or a compiled module, no file access needed', async () => {
+  const bytes = fs.readFileSync('dist/fop.js.wasm');
+  const module = await WebAssembly.compile(bytes);
+  for (const wasm of [bytes, new Uint8Array(bytes).buffer, module]) {
+    const other = await createFop({ wasm, wasmPath: 'file:///nonexistent/fop.js.wasm' });
+    other.setFile('file:///config.xconf', config);
+    other.setFile('file:///t.fo', fo('<fo:block>Hi</fo:block>'));
+    const pdf = other.transform({ input: 'file:///t.fo', config: 'file:///config.xconf' });
+    assert.equal(new TextDecoder().decode(pdf.subarray(0, 5)), '%PDF-');
+  }
+  await assert.rejects(() => createFop({ wasm: 'fop.js.wasm' }), TypeError);
+});
+
+test('conveniences: string data, bare file names, built-in default config', () => {
+  fop.setFile('plain.fo', new TextDecoder().decode(fo('<fo:block font-family="Helvetica">Grüße</fo:block>')));
+  fop.setFile('/raw.bin', new Uint16Array([1, 2]).buffer);
+  const events = [];
+  const pdf = fop.transform({ input: 'plain.fo', onEvent: (e) => events.push(e) }); // no config: default
+  const text = new TextDecoder('latin1').decode(pdf);
+  assert.equal(text.slice(0, 5), '%PDF-');
+  assert.match(text, /Gr\\374\\337e|Grüße/);                                     // UTF-8 string decoded correctly
+  assert.doesNotMatch(text, /FlateDecode/);                                     // default config: no compression
+  assert.equal(events.filter((e) => e.severity !== 'WARN').length, 0);
+  assert.throws(() => fop.transform({ input: 'missing.fo' }), { name: 'FopError', message: /file:\/\/\/missing\.fo/ });
+  fop.removeFile('plain.fo');
+  assert.throws(() => fop.transform({ input: 'file:///plain.fo' }), { name: 'FopError' });
 });
