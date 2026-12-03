@@ -130,11 +130,11 @@ const toBytes = (data) => {
   throw new TypeError('data must be a Uint8Array, an ArrayBuffer, a typed array or a string (stored as UTF-8)');
 };
 // Used when transform() gets no config: resources under file:///, no system fonts (only the 14 standard PDF fonts
-// unless you configure your own), no stream compression and no sRGB output intent (both not available in wasm yet).
+// unless you configure your own), compressed streams (FOP's default) and no sRGB output intent.
 const DEFAULT_CONFIG_URI = 'file:///.wasm-fop/default.xconf';
 const DEFAULT_CONFIG = '<?xml version="1.0"?><fop version="1.0"><base>file:///</base><font-base>file:///</font-base>' +
   '<use-cache>false</use-cache><renderers><renderer mime="application/pdf">' +
-  '<disable-srgb-colorspace>true</disable-srgb-colorspace><filterList><value>null</value></filterList>' +
+  '<disable-srgb-colorspace>true</disable-srgb-colorspace>' +
   '</renderer></renderers></fop>';
 
 const fop = {

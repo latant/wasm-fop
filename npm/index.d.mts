@@ -38,8 +38,7 @@ export interface TransformOptions {
   input: string;
   /**
    * URI of a FOP configuration registered with setFile. Optional: the default resolves everything under file:///,
-   * uses only the 14 standard PDF fonts, and writes uncompressed streams without an sRGB output intent.
-   * Your own config must contain `<filterList><value>null</value></filterList>` (no compression in wasm yet).
+   * uses only the 14 standard PDF fonts, compresses streams (FOP's default) and writes no sRGB output intent.
    */
   config?: string;
   /** Called for each FOP warning/error after the render. */

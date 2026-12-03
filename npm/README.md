@@ -52,7 +52,6 @@ Names without a scheme mean `file:///<name>`. A minimal configuration with an em
   <renderers>
     <renderer mime="application/pdf">
       <disable-srgb-colorspace>true</disable-srgb-colorspace>
-      <filterList><value>null</value></filterList>   <!-- required: no stream compression in wasm yet -->
       <fonts>
         <font embed-url="fonts/Roboto.ttf" kerning="yes" embedAsType="truetype">
           <font-triplet name="Roboto" style="normal" weight="normal"/>
@@ -102,7 +101,7 @@ Bundlers that support `new URL('./file', import.meta.url)` (Vite, webpack 5, Par
 `fop.js.wasm` automatically. Without a bundler, load it straight from a CDN:
 
 ```js
-import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.1/dist/fop.mjs';
+import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs';
 const fop = await createFop();          // fetches fop.js.wasm from the same CDN directory
 ```
 
@@ -127,7 +126,7 @@ TypeScript types are included.
 ## Good to know
 
 - **Input:** XSL-FO only. External DTDs, entities and stylesheets are never loaded; run XSLT before calling wasm-fop.
-- **Output:** PDF only, with uncompressed streams for now (larger files than stock FOP).
+- **Output:** PDF only (compressed streams, like stock FOP).
 - **Fonts:** embedded TrueType/OpenType fonts from your configuration, plus the 14 standard PDF fonts. No system fonts.
 - **Memory:** an instance uses a few hundred MB while rendering, mostly code the JavaScript engine compiles from the
   wasm. To give it back, end the worker that holds it; keep the wasm bytes and pass them as `wasm` to start again

@@ -9,9 +9,6 @@
     <renderer mime="application/pdf">
       <!-- No sRGB ICC output intent: writing the profile needs LittleCMS (native), unavailable in wasm. -->
       <disable-srgb-colorspace>true</disable-srgb-colorspace>
-      <filterList>
-        <value>null</value>
-      </filterList>
       <fonts>
         <!-- <font embed-url="file:///DejaVuSans.ttf" kerning="yes" embed="yes" embedAsType="truetype" embedAsTypeSubset="yes">
           <font-triplet name="DejaVu Sans" style="normal" weight="normal"/>

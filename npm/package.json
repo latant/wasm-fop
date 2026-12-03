@@ -1,6 +1,6 @@
 {
   "name": "wasm-fop",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Apache FOP 2.11 compiled to WebAssembly: XSL-FO to PDF in the browser and Node, no JVM, no server. Output pixel-identical to FOP on the JVM.",
   "keywords": ["pdf", "xsl-fo", "xslfo", "fop", "apache-fop", "wasm", "webassembly", "typesetting", "pdf-generation", "browser"],
   "homepage": "https://latant.github.io/wasm-fop/",

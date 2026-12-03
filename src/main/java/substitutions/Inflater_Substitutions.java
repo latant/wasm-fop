@@ -12,7 +12,7 @@ import java.util.zip.DataFormatException;
  * Web Image stubs Inflater's natives to throw, including initIDs() called from its static initializer, so the
  * class cannot even be initialized and every PNG decode fails. Method-level substitutions would conflict with
  * Web Image's own; a class-level substitution supersedes them (incl. the static initializer).
- * Inflate only: output compression (Deflater) stays disabled via the FOP config.
+ * Compression is the same, in Deflater_Substitutions.
  */
 @Substitute
 @TargetClass(className = "java.util.zip.Inflater")

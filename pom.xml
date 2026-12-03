@@ -85,6 +85,9 @@
                  Wasm-only option, so it can't go into native-image.properties. -->
             <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
             <buildArg>-H:ImageHeapObjectsPerFunction=1000</buildArg>
+            <!-- Web Image's own Deflater substitution only has stubs that throw; ours (Deflater_Substitutions, jzlib)
+                 replaces the whole class and can't coexist with it. -->
+            <buildArg>-H:DisableSubstitution=com.oracle.svm.webimage.substitute.system.Target_java_util_zip_Deflater_Web</buildArg>
 
 <!--            <buildArg>&#45;&#45;emit build-report</buildArg>-->
           </buildArgs>

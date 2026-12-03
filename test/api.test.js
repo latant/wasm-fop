@@ -3,6 +3,19 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const createFop = require('../dist/fop.js');
+const zlib = require('zlib');
+
+/** PDF as text with every FlateDecode stream inflated (content streams are compressed). */
+const pdfText = (pdf) => {
+  const s = Buffer.from(pdf).toString('latin1');
+  let out = s;
+  for (const m of s.matchAll(/\/FlateDecode[^]*?>>\s*stream\r?\n/g)) {
+    const start = m.index + m[0].length;
+    const end = s.indexOf('endstream', start);
+    try { out += zlib.inflateSync(Buffer.from(s.slice(start, end).replace(/\r?\n$/, ''), 'latin1')).toString('latin1'); } catch { /* not this stream */ }
+  }
+  return out;
+};
 
 const config = fs.readFileSync('examples/config.xconf');
 const fo = (body, extra = '') => new TextEncoder().encode(`<?xml version="1.0"?>${extra}
@@ -116,10 +129,10 @@ test('conveniences: string data, bare file names, built-in default config', () =
   fop.setFile('/raw.bin', new Uint16Array([1, 2]).buffer);
   const events = [];
   const pdf = fop.transform({ input: 'plain.fo', onEvent: (e) => events.push(e) }); // no config: default
-  const text = new TextDecoder('latin1').decode(pdf);
+  const text = pdfText(pdf);
   assert.equal(text.slice(0, 5), '%PDF-');
   assert.match(text, /Gr\\374\\337e|Grüße/);                                     // UTF-8 string decoded correctly
-  assert.doesNotMatch(text, /FlateDecode/);                                     // default config: no compression
+  assert.match(text, /FlateDecode/);                                            // default config compresses, like FOP
   assert.equal(events.filter((e) => e.severity !== 'WARN').length, 0);
   assert.throws(() => fop.transform({ input: 'missing.fo' }), { name: 'FopError', message: /file:\/\/\/missing\.fo/ });
   fop.removeFile('plain.fo');

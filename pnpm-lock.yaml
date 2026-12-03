@@ -7,10 +7,6 @@ settings:
 importers:
 
   .:
-    dependencies:
-      pako:
-        specifier: 2.1.0
-        version: 2.1.0
     devDependencies:
       esbuild:
         specifier: ^0.28.2
@@ -616,9 +612,6 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  pako@2.1.0:
-    resolution: {integrity: sha512-w+eufiZ1WuJYgPXbV/PO3NCMEc3xqylkKHzp8bxp1uW4qaSNQUkwmLLEc3kKsfz8lpV1F8Ht3U1Cm+9Srog2ug==}
-
   pdfjs-dist@6.5.438:
     resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
     engines: {node: '>=22.13.0 || >=24'}
@@ -1055,8 +1048,6 @@ snapshots:
 
   napi-windows-process-start-time@0.1.0:
     optional: true
-
-  pako@2.1.0: {}
 
   pdfjs-dist@6.5.438:
     optionalDependencies:

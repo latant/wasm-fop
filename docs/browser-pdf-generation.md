@@ -253,7 +253,6 @@ Weaknesses:
 - Size: 24 MB wasm (6.2 MB brotli), a bit smaller than Typst (7.1 MB brotli without fonts) and about 20x the
   JS libraries. Needs caching/service worker for repeat use.
 - Synchronous API: long documents block the calling thread; run it in a Web Worker in browsers.
-- No PDF stream compression yet, so PDFs are larger than FOP-on-JVM defaults would allow.
 - XSL-FO is verbose: explicit markup, not shorthand. In return it is an open W3C standard, documented in depth by
   the specification, FOP's documentation and two decades of examples, which makes it predictable to write for
   people and for coding agents alike. Typst or pdfmake/react-pdf are terser if you write documents by hand.

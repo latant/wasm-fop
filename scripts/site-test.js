@@ -112,7 +112,20 @@ async function runFlows(browser, name, base) {
     const decoded = m.getValue().includes('Pepé Le Pew');
     m.setValue(m.getValue().replace('Pepé Le Pew', 'Pepé Le Pew édité'));
     const res = await window.__playground.render();
-    const pdf = new TextDecoder('latin1').decode(new Uint8Array(res.pdf));
+    // content streams are compressed: inflate every FlateDecode stream (DecompressionStream, in all 3 browsers)
+    const bytes = new Uint8Array(res.pdf);
+    const raw = new TextDecoder('latin1').decode(bytes);
+    let pdf = raw;
+    for (const m of raw.matchAll(/\/FlateDecode[^]*?>>\s*stream\r?\n/g)) {
+      const start = m.index + m[0].length;
+      let end = raw.indexOf('endstream', start);
+      while (end > start && (raw[end - 1] === '\n' || raw[end - 1] === '\r')) end--; // EOL before endstream
+      const data = bytes.subarray(start, end);
+      try {
+        const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+        pdf += new TextDecoder('latin1').decode(out);
+      } catch { /* not this stream */ }
+    }
     return { decoded, ok: res.ok, text: pdf.includes('Pep\\351 Le Pew \\351dit\\351') };
   });
   check(latin1.decoded && latin1.ok && latin1.text, `ISO-8859-1 document edit lost characters: ${JSON.stringify(latin1)}`);

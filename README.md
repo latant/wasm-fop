@@ -30,7 +30,7 @@ npm install wasm-fop
 ```
 
 Or straight from a CDN in the browser, no install:
-`import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.1/dist/fop.mjs'` (also on unpkg and esm.sh; the
+`import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs'` (also on unpkg and esm.sh; the
 wasm is loaded from the same place). Pin an exact version: the JS and the wasm must come from the same release, and
 CDNs cache version ranges per file. The package (`npm/`, built by `scripts/build-npm.js`) contains the engine, ESM and
 CommonJS entry points, TypeScript types and the licenses of everything compiled in. Its README is
@@ -144,7 +144,7 @@ npm run site:serve                  # http://127.0.0.1:8090/
 | **Full embed: every resource is supplied by the caller** | `FopImpl.files`, `createResourceResolver()` | Same output on every host, and no filesystem or network access. Fonts, images and config are passed in as bytes. The resolver refuses writes. |
 | **Strict security: XML is only document structure** | `FopImpl.doTransform` (commit `dbaf958` "make it safer") | No external DTD, schema or stylesheet, `FEATURE_SECURE_PROCESSING`, and every external entity resolves to an empty string. There is no XSLT: the input must already be FO. |
 | **No system fonts** | `*FontManager*`, `GraphicsEnvironment`, `FontConfiguration` substitutions, `<use-cache>false</use-cache>` | Fonts come only from TTFs registered in the config, so the output cannot depend on the machine. |
-| **No PDF output compression** (for now) | `config.xconf` `<filterList><value>null</value></filterList>` | `Deflater` is stubbed in Web Image. Compression is postponed until rendering is right. `pako` in `package.json` is a candidate for later. |
+| **PDF compression with a pure-Java zlib** | `PureJavaDeflater` + `Deflater_Substitutions` (jzlib) | Web Image stubs `Deflater`'s natives. Compressed streams are FOP's default and make PDFs about 3.4x smaller (66 examples). jzlib is a port of zlib: most streams are byte-identical to the JDK's, the rest decode to the same content. |
 | **No sRGB output intent** | `config.xconf` `<disable-srgb-colorspace>true</disable-srgb-colorspace>` | Chosen 2026-12-02. The old `PDFICCStream` stub wrote an empty, invalid ICC stream. Since `PureJavaCMM` exists, re-enabling the output intent is now possible. |
 | **Native AWT/Java2D hooks stubbed** | `src/main/java/substitutions/*` | Wasm has no JNI. Each `initIDs()`, `loadLibrary`, `Toolkit` and similar entry point that reached native code is replaced by a no-op. The rest of the class stays real, so any other native method still fails loudly. |
 | **Pure-Java colour management** | `wasmsupport.PureJavaCMM`, installed in `FopMain` | Plugs into the JDK's `sun.java2d.cmm` extension point instead of LittleCMS (C). It keeps raw ICC bytes and parses header and tags. It replaced three stubs (`ICC_Profile`, `LCMS`, `PDFICCStream`) that made every raster image with a colour profile fail with an NPE. |
@@ -332,6 +332,8 @@ What was done:
 - **Binaryen `wasm-opt -O2`** after the build (`build.js`): −3 MB, 10–20% faster renders, about 200 MB less in Node.
   `-ocimfs 1000` keeps Binaryen from inlining the image-heap setup chunks back into one huge function (which costs
   130 MB after loading). The feature list is explicit, so a newer Binaryen can't emit wasm features browsers lack.
+- **PDF compression** (`PureJavaDeflater`, jzlib): the 66 example PDFs are 0.77 MB instead of 2.6 MB, the same as
+  stock FOP, and rendering got about 20% faster (less data crosses the Java/JS byte bridge).
 - **Streaming compilation** in the loader (browsers, when the wasm is fetched by URL): compiling overlaps the download;
   ready 50–300 ms earlier on a 4 MB/s connection.
 - **Idle stop in the site** (not in the npm package): see [Showcase site](#showcase-site-playground).
@@ -360,7 +362,6 @@ not yet implemented.
 
 | Area | Constraint | Why / way out |
 |---|---|---|
-| PDF compression | Streams are uncompressed, so PDFs are larger than with stock FOP | `Deflater` is stubbed in Web Image. Way out: a pure-Java `Deflater` substitution (jzlib also deflates) or a JS `CompressionStream`/`pako` bridge. Postponed until rendering is right. |
 | sRGB output intent / PDF/A, PDF/X | Disabled in the example config | Now feasible with `PureJavaCMM` (embeds the real `sRGB.pf`). Not yet verified with veraPDF. |
 | Colour conversion | ICC → ICC conversion (`ColorConvertOp`, non-sRGB `ICC_ColorSpace.toRGB`) throws `CMMException` | `PureJavaCMM` only handles profile data, not transforms. Images with ICC profiles are embedded as-is, which is what FOP's PDF path does anyway. CMYK→RGB conversion (e.g. CMYK JPEG to PNG/AWT output) would fail. |
 | Java2D rasterization | Anything that rasterizes (SVG filters/masks rendered to a bitmap fallback, transparency groups that FOP rasterizes) throws | Marlin's off-heap buffers are not allocated. A heap-backed port of Marlin's renderer would be needed. None of the 65 test documents hit this. |
@@ -440,11 +441,9 @@ build as the **pixel oracle**, not a line-by-line port of FOP.
 
 ## Roadmap
 
-1. Output compression: pure-Java `Deflater` (jzlib), mirroring `PureJavaInflater`, with the same JDK-comparison tests.
-2. Re-enable the sRGB output intent (PDF/A), validate with veraPDF, make `STRICT_BYTES=1` pass.
-3. Byte bridge without Latin-1 strings: Web Image now passes primitive arrays as proxies.
-4. TypeScript types, npm packaging, and running in a Web Worker (keeps the UI thread free).
-5. Memory and size (see [Memory](#memory)): feature decisions left (PDF encryption, image encoders); measure on
+1. Re-enable the sRGB output intent (PDF/A), validate with veraPDF, make `STRICT_BYTES=1` pass.
+2. Byte bridge without Latin-1 strings: Web Image now passes primitive arrays as proxies.
+3. Memory and size (see [Memory](#memory)): feature decisions left (PDF encryption, image encoders); measure on
    Linux and Windows browsers; follow Web Image releases (code size and heap encoding are improving upstream).
-6. A broader document corpus (real-world templates) in `examples/`. Try a native Windows build.
-7. Report upstream: `Inflater.initIDs` stub throws in `<clinit>`, so `java.util.zip.Inflater` is unusable in Web Image; and the `LauncherHelper` metadata crash in `WasmGCHeapWriter`.
+4. A broader document corpus (real-world templates) in `examples/`. Try a native Windows build.
+5. Report upstream: the `Inflater`/`Deflater` `initIDs` stubs throw in `<clinit>`, so `java.util.zip` (de)compression is unusable in Web Image; and the `LauncherHelper` metadata crash in `WasmGCHeapWriter`.

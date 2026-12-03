@@ -48,13 +48,13 @@
     <h2 id="quick-start">1. Quick start</h2>
     <p>Install the <a href="https://www.npmjs.com/package/wasm-fop" target="_blank" rel="noopener">npm package</a>
       (<code>npm install wasm-fop</code>; ES module, CommonJS and TypeScript types), or import it from a CDN without
-      installing anything: <code>import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.1/dist/fop.mjs'</code>.
+      installing anything: <code>import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs'</code>.
       The engine, <code>fop.js.wasm</code>, is about 24 MB (about 6 MB with brotli) and is loaded from next to the
       module. To build it yourself, see the
       <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>.</p>
     <h3>Browser</h3>
 <pre><code>&lt;script type="module"&gt;
-  import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.1/dist/fop.mjs';  // or 'wasm-fop' with a bundler
+  import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs';  // or 'wasm-fop' with a bundler
   const fop = await createFop();                 // or createFop({ wasmPath: '/assets/fop.js.wasm' })
   const bytes = async (url) =&gt; new Uint8Array(await (await fetch(url)).arrayBuffer());
 
@@ -103,7 +103,6 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
   &lt;renderers&gt;
     &lt;renderer mime="application/pdf"&gt;
       &lt;disable-srgb-colorspace&gt;true&lt;/disable-srgb-colorspace&gt;
-      &lt;filterList&gt;&lt;value&gt;null&lt;/value&gt;&lt;/filterList&gt;   &lt;!-- no stream compression in the wasm build yet --&gt;
       &lt;fonts&gt;
         &lt;font embed-url="file:///Roboto.ttf" kerning="yes" embedAsType="truetype"&gt;
           &lt;font-triplet name="Roboto" style="normal" weight="normal"/&gt;
@@ -131,7 +130,7 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
       <tr><td><code>fop.removeFile(uri)</code>, <code>fop.clearFiles()</code></td><td>Removes one or all registered resources.</td></tr>
       <tr><td><code>fop.transform({ input, config?, onEvent?, failOnError? })</code></td><td>Renders <code>input</code> (URI of the .fo) with
         the configuration at <code>config</code>. Without <code>config</code>, a built-in default is used (the 14
-        standard PDF fonts, no compression). Returns the PDF as <code>Uint8Array</code> and throws <code>FopError</code> on failure.
+        standard PDF fonts). Returns the PDF as <code>Uint8Array</code> and throws <code>FopError</code> on failure.
         <code>onEvent(event)</code> receives FOP's warnings and errors. With <code>failOnError: true</code>, any error event
         throws instead of returning a PDF with content missing.</td></tr>
       <tr><td><code>fop.setLogLevel(level)</code></td><td>Java console logging: <code>'off'</code> (default), <code>'error'</code>,
@@ -196,7 +195,6 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
       <tr><th>Area</th><th>wasm-fop</th></tr>
       <tr><td>Input</td><td>XSL-FO only: no XSLT, no external DTD or entities, no file or network access. All resources come through <code>setFile</code>.</td></tr>
       <tr><td>Output</td><td>PDF only. Bitmap and print renderers need Java2D rasterization or AWT.</td></tr>
-      <tr><td>Compression</td><td>PDF streams are not compressed yet, so files are larger than with stock FOP.</td></tr>
       <tr><td>Colour</td><td>No sRGB output intent in the default config. Images keep their ICC profiles. Converting between ICC profiles is not supported.</td></tr>
       <tr><td>Fonts</td><td>Only configured, embedded fonts (TrueType/OpenType, including CID) and the 14 standard PDF fonts. No system fonts.</td></tr>
       <tr><td>Hyphenation</td><td>No patterns are bundled. That is the same as stock FOP, whose patterns (OFFO) are a separate download.</td></tr>

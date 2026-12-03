@@ -8,8 +8,8 @@
   Chromium, Firefox and WebKit. Byte identity is informational only.
 - New wasm failures: the `FopError` message usually names the missing native/metadata. Otherwise build with `KEEP_WAT=1` (unoptimized: it skips `wasm-opt`), symbolize with `scripts/wasm-trace.js`. Prefer pure-Java
   replacements on JDK extension points over stubs; stubs must fail loudly, never silently change output.
-- Fixed decisions: full embed (all resources via `setFile`), strict XML (no external entities/DTD/XSLT),
-  no output compression for now.
+- Fixed decisions: full embed (all resources via `setFile`), strict XML (no external entities/DTD/XSLT).
+  PDF streams are compressed (FOP's default) with `PureJavaDeflater` (jzlib); bytes may differ from the JVM, pixels must not.
 - Commits: author `latant` only, no co-author or tool attribution lines. Work on `main`.
 - Metadata: regenerate with `scripts/gen-metadata.sh`; hand-written entries go in
   `src/main/resources/META-INF/native-image/dev.latanti/wasm-fop/` (its `native-image.properties` excludes the
