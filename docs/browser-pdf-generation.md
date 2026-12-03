@@ -9,6 +9,9 @@ Sizes are labelled: **npm** = unpacked package size (whole package, includes sou
 measured locally (raw / gzip -9 / brotli -q 11). Items marked "(unverified)" were not confirmed from a
 primary source.
 
+Screen-first tools ask, "How do we fit this web page onto paper?" A typesetter asks, "How should this
+document be set on the page?"
+
 ## Short answer: is HTML -> PDF in the browser browser-independent?
 
 No, not in the sense of "same PDF everywhere". There are three different things that get called
@@ -251,7 +254,8 @@ Weaknesses:
   JS libraries. Needs caching/service worker for repeat use.
 - Synchronous API: long documents block the calling thread; run it in a Web Worker in browsers.
 - No PDF stream compression yet, so PDFs are larger than FOP-on-JVM defaults would allow.
-- XSL-FO is verbose and few developers know it; for new projects without FO history, pdfmake/react-pdf
-  (simple) or Typst (typesetting) are easier to write.
+- XSL-FO is verbose: explicit markup, not shorthand. In return it is an open W3C standard, documented in depth by
+  the specification, FOP's documentation and two decades of examples, which makes it predictable to write for
+  people and for coding agents alike. Typst or pdfmake/react-pdf are terser if you write documents by hand.
 - FOP's own limits stay: RTL and complex scripts use FOP's complex-scripts support (on by default in
   FOP 2.x, less polished than browser or Typst shaping; unverified for wasm-fop), no CSS input.

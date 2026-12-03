@@ -7,9 +7,17 @@ GraalVM Native Image **Web Image** backend (`--tool:svm-wasm`). The goal is reli
 **Try it in your browser: [latant.github.io/wasm-fop](https://latant.github.io/wasm-fop/)**: playground (edit XSL-FO,
 render to PDF locally, no server) and [documentation](https://latant.github.io/wasm-fop/docs.html).
 
-> Why FOP: it is a mature, deterministic paged-layout engine. It supports XSL-FO 1.1, Knuth line breaking,
-> hyphenation, tables, keeps and breaks, markers, footnotes, PDF/A and font subsetting. No JS-native tool matches it.
-> It is a Java library, so the plan is to bring the compiled code to JS instead of rewriting the engine.
+## A typesetting engine, not a screenshot
+
+**Made for documents.** HTML was designed for scrolling screens, so turning it into pages means working around the medium: print dialogs,
+canvas snapshots, page-break heuristics. XSL-FO was designed for the page. Apache FOP has typeset invoices, contracts,
+manuals and statements for over two decades, with Knuth-style line breaking, keeps and widows, tables that break
+cleanly across pages, running headers and page references. wasm-fop brings that engine to the browser unchanged: the
+same input gives the same PDF in every browser, in Node and on the JVM.
+
+The trade-off is verbosity: XSL-FO is explicit markup, not shorthand. In return it is an open W3C standard, documented
+in depth by the specification, FOP's own documentation and two decades of examples. That makes it predictable to
+write, for people and for coding agents alike.
 
 **Status (2026-12-02, Oracle GraalVM 25.6.5.1, FOP 2.11):** all **65/65** test documents render in wasm, in
 **Node and in Chromium, Firefox and WebKit**. In every runtime they are **pixel-identical** to stock FOP on the JVM.
@@ -302,6 +310,9 @@ pixel-identical to the JVM output, in Node and in all three browser engines.
 
 Full research, with sources, versions and sizes: [docs/browser-pdf-generation.md](docs/browser-pdf-generation.md)
 (state 2026-12).
+
+Screen-first tools ask, "How do we fit this web page onto paper?" A typesetter asks, "How should this document be
+set on the page?"
 
 **Is HTML → PDF in the browser browser-independent? No.** "HTML to PDF in the browser" covers three things:
 

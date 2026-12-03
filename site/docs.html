@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="./"><img src="favicon.svg" alt="" width="22" height="22"> wasm-fop</a>
-    <span class="tagline">Apache FOP 2.11 → WebAssembly. XSL-FO to PDF, rendered in your browser.</span>
+    <span class="tagline">A typesetting engine, not a screenshot. Apache FOP 2.11 in your browser.</span>
     <nav>
       <a href="./">Playground</a>
       <a href="docs.html" aria-current="page">Documentation</a>
@@ -27,6 +27,9 @@
       or in the browser, with no JVM and no server. The layout engine is FOP's own code, unmodified, and the output
       looks the same as FOP on the JVM (pixel-identical on all test documents). Source, build instructions and
       verification: <a href="https://github.com/latant/wasm-fop" target="_blank" rel="noopener">github.com/latant/wasm-fop</a>.</p>
+
+    <p><strong>Made for documents.</strong> HTML was designed for scrolling screens, so turning it into pages means working around the medium: print dialogs, canvas snapshots, page-break heuristics. XSL-FO was designed for the page. Apache FOP has typeset invoices, contracts, manuals and statements for over two decades, with Knuth-style line breaking, keeps and widows, tables that break cleanly across pages, running headers and page references. wasm-fop brings that engine to the browser unchanged: the same input gives the same PDF in every browser, in Node and on the JVM.</p>
+    <p>The trade-off is verbosity: XSL-FO is explicit markup, not shorthand. In return it is an open W3C standard, documented in depth by the specification, FOP's own documentation and two decades of examples. That makes it predictable to write, for people and for coding agents alike.</p>
 
     <nav class="toc">
       <strong>Contents</strong>
@@ -206,6 +209,8 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
       <li><a href="https://www.w3.org/TR/xsl11/" target="_blank" rel="noopener">W3C XSL 1.1 specification</a> (XSL-FO)</li>
     </ul>
     <h2 id="landscape">8. Other ways to make PDFs in the browser</h2>
+    <p>Screen-first tools ask, "How do we fit this web page onto paper?" A typesetter asks, "How should this document
+      be set on the page?"</p>
     <p>Is HTML → PDF in the browser browser-independent? <strong>No.</strong> "HTML to PDF in the browser" covers three
       different things:</p>
     <ol>
