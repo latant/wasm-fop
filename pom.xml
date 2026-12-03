@@ -79,6 +79,12 @@
             <buildArg>--initialize-at-run-time=sun.awt.resources.awt</buildArg>
             <!-- static alpha map is written with Unsafe into off-heap memory; do it on the host (see OffHeapArray_Substitutions) -->
             <buildArg>--initialize-at-build-time=sun.java2d.marlin.MarlinCache</buildArg>
+            <!-- Web Image builds the image heap at startup with generated "fill" functions. The default (100000 objects
+                 per function) makes three functions of 0.4-2 million instructions that V8 must compile in one piece;
+                 1000 per function saves about 100 MB of memory after loading, at the same binary size.
+                 Wasm-only option, so it can't go into native-image.properties. -->
+            <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+            <buildArg>-H:ImageHeapObjectsPerFunction=1000</buildArg>
 
 <!--            <buildArg>&#45;&#45;emit build-report</buildArg>-->
           </buildArgs>

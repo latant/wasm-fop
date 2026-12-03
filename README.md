@@ -29,7 +29,7 @@ Node (CommonJS, `dist/fop.js`):
 
 ```js
 const createFop = require('./dist/fop.js');
-const fop = await createFop();                       // ~0.4 s: loads and instantiates the 33 MB wasm
+const fop = await createFop();                       // ~0.35 s: loads and instantiates the 29 MB wasm
 fop.setFile('file:///config.xconf', configBytes);    // Uint8Array
 fop.setFile('file:///Roboto.ttf', fontBytes);
 fop.setFile('file:///graphics/logo.png', pngBytes);
@@ -105,7 +105,7 @@ colour decoders, listed in `pdfjs/preload.json`) are fetched once at page load a
 Network requests happen only at page load and when an example is picked (to download its files).
 
 ```bash
-npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 33 MB, app 4.6 MB)
+npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 29 MB, app 4.6 MB)
 npm run site:serve                  # http://127.0.0.1:8090/
 ```
 
@@ -184,7 +184,7 @@ Requirements:
 
 ```bash
 export JAVA_HOME=/path/to/graalvm-25.6; export PATH=$JAVA_HOME/bin:$PATH
-npm run build      # ≈1–2 min; dist/ (wasm: 33 MB raw, 11.9 MB gzip -9, 8.4 MB brotli -q11)
+npm run build      # ≈1–2 min; dist/ (wasm: 29.1 MB raw, 10.4 MB gzip -9, 7.3 MB brotli -q11)
 npm run verify     # build + full verification, see below
 ```
 
@@ -254,16 +254,53 @@ GIF), so a broken decoder is easy to pinpoint.
 
 | Part | Code lines (no blanks/comments) | What |
 |---|---|---|
-| Stubs (`substitutions/`, 20 files) | 291 (40 stubbed methods: AWT `initIDs`, font discovery, headless check) | no-op natives, no system fonts, no platform AWT |
+| Stubs (`substitutions/`, 23 files) | 300 (41 stubbed methods: AWT `initIDs`, font discovery, headless check, jar signature verification) | no-op natives, no system fonts, no platform AWT, no jar verification (cuts the security providers out of the image) |
 | Real replacements | 236 | `PureJavaCMM` (ICC data), `PureJavaInflater` + `Inflater` substitution (jzlib), `OffHeapArray` (Marlin) |
 | wasm entry + JS bridge | 148 (`FopMain`, `Json`) + 112 (`build.js`) | callbacks, error/event JSON, Latin-1 byte bridge, `FopError`, CJS/ESM factory |
-| Build flags | 6 `buildArg`s in `pom.xml` | |
+| Build flags | 8 `buildArg`s in `pom.xml`, 1 option in `native-image.properties` | the latter excludes 34 non-PDF output-format providers |
 | Metadata | 127 hand-written JSON lines; ~2,600 generated | reflection/resources |
-| **Total hand-written for wasm** | **≈ 790 lines of code** | |
+| **Total hand-written for wasm** | **≈ 800 lines of code** | |
 | Shared renderer (`FopImpl`) | 137 | needed for any embedding: in-memory resources, hardened XML, event collection |
 | Test and verify tooling | 527 | harnesses, API tests, error scenarios, compare, browser runner, unit test, Dockerfile |
 
 FOP itself (≈177k lines in fop-core), xmlgraphics-commons and Batik are unmodified.
+
+## Memory
+
+Measured with `node scripts/measure-memory.js` (macOS arm64; Node: median of 3 runs; browsers: summed RSS of all
+browser processes, so subtract the blank page). Numbers vary by about ±10% between runs.
+
+| | Before (33.2 MB wasm) | Now (29.1 MB wasm) |
+|---|---|---|
+| Node: engine loaded | 363 MB | **237 MB** |
+| Node: after first render | 504 MB | 477 MB |
+| Node: after all 66 examples, and after 2 more rounds | 632–634 MB | 598–602 MB (flat: no leak) |
+| Chromium: blank → welcome rendered → after 66 → after 132 | 244 → 862 → 1335 → 1219 MB | 244 → 841 → 1283 → 1348 MB |
+| Firefox: same | 987 → 1625 → 2062 → 2176 MB | 989 → 1661 → **1771 → 1788 MB** |
+| WebKit: same | 324 → 971 → 1613 → 1666 MB | 324 → 942 → 1549 → 1573 MB |
+| JVM (stock FOP), all 66 examples | 503 MB peak | |
+
+Rendering speed is unchanged, and loading is about 19% faster (430 → 350 ms in Node).
+
+Where the memory goes (Node, after all examples, from `vmmap`): about 200 MB of machine code that V8 compiles from the
+wasm (lazily, only for functions that run), about 190 MB of freed compiler scratch memory the allocator keeps, 34 MB
+of wasm bytes V8 keeps for lazy compilation, and only about 60 MB of Java objects. So memory follows the amount of
+code that runs, not the documents. The engine builds a new FOP factory per render, so caches don't accumulate.
+
+What was done:
+- **Smaller image-heap setup functions** (`-H:ImageHeapObjectsPerFunction=1000` in `pom.xml`). Web Image creates the
+  pre-initialised Java objects at startup with generated functions. With the default of 100,000 objects per function
+  there are three functions of 0.4–2 million instructions that the engine must compile in one piece. About −100 MB.
+- **No jar signature verification** (`JarVerifier_Substitutions`). commons-logging reads a properties file through a
+  `jar:` URL, which made jar verification and, through it, X.509, PKCS#7 and most security providers reachable. There
+  are no jar files in wasm. MD5 (PDF file ID), the ciphers for PDF encryption and SecureRandom stay. −2.3 MB of wasm.
+- **PDF only**: FOP's other output formats and their image/SVG handlers are excluded
+  (`dev.latanti/wasm-fop/native-image.properties`; `scripts/gen-metadata.sh` drops them from the metadata too).
+  The `ps:`/`afp:`/`pcl:` extension elements are still understood, as on the JVM. −1.6 MB of wasm.
+
+Not effective: `-Os` (no measurable change), V8 Liftoff-only (no change), eager optimisation (`--no-liftoff`: 11 GB and
+7.7 s for one render). Next candidates: shrinking the image heap (14.6 MB, 209k objects, all created at startup) and
+remaining unused code (Xerces XML Schema validation, leftovers of non-PDF code).
 
 ## Constraints compared to full Apache FOP (JVM)
 
@@ -292,7 +329,7 @@ not yet implemented.
 | Fonts | TrueType/OpenType work, including CID fonts (`cid-fonts.fo` renders identically) | The font manager is stubbed (no system fonts). Type 1 fonts (`.pfb`/`.afm`) are untested. |
 | Hyphenation | No hyphenation patterns are bundled, exactly as with stock FOP (`hyphenate="true"` gives a "Hyphenation pattern not found" warning event, and `hyphen.fo` renders identically on both without hyphenation) | FOP's patterns are a separate download (OFFO, `fop-hyph`). Adding them to the classpath at build time is untested. |
 | Threads | Single-threaded. One `transform` at a time per instance, and it blocks the JS thread | No threads in Web Image. Use one instance per Web Worker for parallelism. |
-| Memory and size | 33 MB wasm (8–12 MB compressed). ≈570 MB RSS in Node after the first render. ~0.4 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | WasmGC heap plus the whole FOP, Batik and xmlgraphics code. Size reduction is on the roadmap. |
+| Memory and size | 29 MB wasm (7.3 MB brotli). ≈480 MB RSS in Node after the first render, ≈600 MB steady; in browsers the engine adds ≈0.6 GB, growing to ≈1–1.3 GB (see [Memory](#memory)). ~0.35 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | Mostly machine code that the browser compiles from the wasm, not Java objects (≈60 MB). PDF-only build; further reductions are listed under [Memory](#memory). |
 | Error reporting | Errors as `FopError` with message, Java type, line/column and cause chain; FOP events via `onEvent` | Java stack *frames* are not exposed: in wasm they are only function indices (see `scripts/wasm-trace.js`). |
 | Stability | Experimental GraalVM backend, Oracle GraalVM only (GFTC licence for the builder; generated code is yours) | Pin the GraalVM version. Each upgrade must pass `npm run verify`. |
 | Browser support | Needs WasmGC + exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+ | Verified in Chromium 159, Firefox 159, WebKit 27.2. Older browsers cannot run it at all. |
@@ -336,7 +373,7 @@ set on the page?"
 | jsPDF / pdf-lib / PDFKit | yes | yes | yes | manual (x/y) | 0.13–0.23 MB gz |
 | pdfmake / @react-pdf/renderer | yes | yes | yes | good for business documents | 0.3–0.46 MB gz + fonts |
 | Typst (typst.ts) | yes | yes | yes | very good | ~7 MB br + fonts |
-| **wasm-fop** | **yes, pixel-identical to FOP on the JVM** | yes | yes | very good (FOP) | ~8.4 MB br |
+| **wasm-fop** | **yes, pixel-identical to FOP on the JVM** | yes | yes | very good (FOP) | ~7.3 MB br |
 | Puppeteer / Gotenberg / WeasyPrint / Prince | server only | yes | yes | good to excellent | server |
 
 When to use what, in short: for "let the user print this page", use `window.print()`. For invoices and reports in a
@@ -349,7 +386,7 @@ alternative with a track record (cool-japan/fop, xsl-fo-js and kumiori are cover
 
 | Option | Fidelity to FOP | Bundle (raw / compressed) | Effort | Risk |
 |---|---|---|---|---|
-| **GraalVM Web Image (this repo)** | Same engine; 65/65 pixel-identical in Node + 3 browsers | 33 MB / 8.4 MB br | Done for the core: ≈790 lines of wasm-specific code | Experimental, Oracle-only, version regressions (25.6 crash), no export API |
+| **GraalVM Web Image (this repo)** | Same engine; 65/65 pixel-identical in Node + 3 browsers | 29 MB / 7.3 MB br | Done for the core: ≈790 lines of wasm-specific code | Experimental, Oracle-only, version regressions (25.6 crash), no export API |
 | CheerpJ 5 | Same engine on a real OpenJDK, full AWT | tens of MB, loaded on demand | Very low | Commercial licence for commercial use, CDN-hosted, slower (JIT in JS) |
 | TeaVM 0.17 (WasmGC) | Same engine, but no `javax.xml` and minimal AWT | probably smaller | High: shim JAXP and AWT geometry | Small project |
 | **Rust port of FOP** | New engine; matching FOP pixel for pixel is a multi-year effort | ~2–5 MB plausible | **Very high**: ~125k LOC PDF path + 30k xmlgraphics-commons (+ Batik ~156k, or usvg) | Behaviour drift, long tail of FO features |
@@ -368,6 +405,7 @@ build as the **pixel oracle**, not a line-by-line port of FOP.
 2. Re-enable the sRGB output intent (PDF/A), validate with veraPDF, make `STRICT_BYTES=1` pass.
 3. Byte bridge without Latin-1 strings: Web Image now passes primitive arrays as proxies.
 4. TypeScript types, npm packaging, and running in a Web Worker (keeps the UI thread free).
-5. Size: tighter metadata, drop unreachable AWT/Batik paths, `wasm-opt -Oz`, measure per-package contribution (`--emit build-report`).
+5. Memory and size (see [Memory](#memory)): recycle the engine worker when idle in the site, shrink the image heap
+   (14.6 MB built at startup), cut remaining unused code (Xerces XML Schema, non-PDF leftovers).
 6. A broader document corpus (real-world templates) in `examples/`. Try a native Windows build.
 7. Report upstream: `Inflater.initIDs` stub throws in `<clinit>`, so `java.util.zip.Inflater` is unusable in Web Image; and the `LauncherHelper` metadata crash in `WasmGCHeapWriter`.

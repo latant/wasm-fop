@@ -49,7 +49,7 @@
     <p>Build the engine from the repository (<code>npm run build</code>, see the
       <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>). You get
       <code>dist/fop.js</code> (CommonJS, Node), <code>dist/fop.mjs</code> (ES module, browsers and bundlers) and
-      <code>dist/fop.js.wasm</code> (about 33 MB, about 8 MB with brotli).</p>
+      <code>dist/fop.js.wasm</code> (about 29 MB, about 7 MB with brotli).</p>
     <h3>Browser</h3>
 <pre><code>&lt;script type="module"&gt;
   import createFop from './fop.mjs';            // fop.js.wasm is loaded from the same directory
@@ -236,7 +236,7 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
       <tr><td>jsPDF / pdf-lib / PDFKit</td><td>yes</td><td>yes</td><td>yes</td><td>manual (x/y)</td><td>0.13–0.23 MB gz</td></tr>
       <tr><td>pdfmake / @react-pdf/renderer</td><td>yes</td><td>yes</td><td>yes</td><td>good for business documents</td><td>0.3–0.46 MB gz + fonts</td></tr>
       <tr><td>Typst (typst.ts)</td><td>yes</td><td>yes</td><td>yes</td><td>very good</td><td>~7 MB br + fonts</td></tr>
-      <tr><td><strong>wasm-fop</strong></td><td><strong>yes, pixel-identical to FOP on the JVM</strong></td><td>yes</td><td>yes</td><td>very good (FOP)</td><td>~8.4 MB br</td></tr>
+      <tr><td><strong>wasm-fop</strong></td><td><strong>yes, pixel-identical to FOP on the JVM</strong></td><td>yes</td><td>yes</td><td>very good (FOP)</td><td>~7.3 MB br</td></tr>
       <tr><td>Puppeteer / Gotenberg / WeasyPrint / Prince</td><td>server only</td><td>yes</td><td>yes</td><td>good to excellent</td><td>server</td></tr>
     </table>
     <p>When to use what, in short: for "let the user print this page", use <code>window.print()</code>. For invoices and

@@ -213,10 +213,10 @@ Notes:
 | pdfmake / react-pdf | yes | yes | yes | yes | good for business docs | 0.3-0.46 MB gz + fonts |
 | Typst (typst.ts) | yes | yes | yes | yes | very good | ~7 MB br + fonts |
 | MuPDF.js | yes | yes | yes | yes | n/a (manipulation) | ~3.6 MB br, AGPL |
-| wasm-fop | yes (and Node) | **yes, pixel-identical to JVM FOP** | yes | yes | very good (FOP) | ~8.4 MB br |
+| wasm-fop | yes (and Node) | **yes, pixel-identical to JVM FOP** | yes | yes | very good (FOP) | ~7.3 MB br |
 | Puppeteer / Gotenberg / WeasyPrint / Prince | server only | yes if pinned | yes | yes | good to excellent | server |
 
-wasm-fop sizes measured on the current `dist/fop.js.wasm`: 33.2 MB raw, 11.9 MB gzip, 8.4 MB brotli.
+wasm-fop sizes measured on the current `dist/fop.js.wasm`: 29.1 MB raw, 10.4 MB gzip, 7.3 MB brotli.
 
 ## 5. When to use what
 
@@ -250,7 +250,7 @@ Strengths:
 
 Weaknesses:
 
-- Size: 33 MB wasm (8.4 MB brotli), larger than Typst (7.1 MB brotli without fonts) and about 20x the
+- Size: 29 MB wasm (7.3 MB brotli), about the same as Typst (7.1 MB brotli without fonts) and about 20x the
   JS libraries. Needs caching/service worker for repeat use.
 - Synchronous API: long documents block the calling thread; run it in a Web Worker in browsers.
 - No PDF stream compression yet, so PDFs are larger than FOP-on-JVM defaults would allow.
