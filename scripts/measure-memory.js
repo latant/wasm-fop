@@ -2,9 +2,10 @@
 // Not part of verify (numbers vary by ±10% between runs); run it after changes that may affect size or memory.
 //   node scripts/measure-memory.js [node] [chromium firefox webkit]
 // Requires dist/ (npm run build) and builds site/dist itself.
-// Node: process RSS (median of 3 runs). Browsers: summed RSS of every process the browser started (found by the
-// Playwright install path and started after the browser was launched, because WebKit's content processes on macOS are XPC services, not child processes).
-// RSS includes shared libraries, so the "blank page" row is the baseline to subtract.
+// Metric: on macOS the physical footprint (what Activity Monitor shows: dirty memory, without freed-but-reusable
+// pages, which RSS keeps counting until the OS needs them); elsewhere RSS. Node: median of 3 runs. Browsers: summed
+// over every process the browser started (found by the Playwright install path and started after the launch, because
+// WebKit's content processes on macOS are XPC services, not child processes). Subtract the "blank page" row.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
@@ -16,7 +17,13 @@ function nodeRun() {
   const code = `
     const fs = require('fs'), path = require('path');
     const ex = ${JSON.stringify(path.join(root, 'examples'))};
-    const rss = () => { global.gc(); return Math.round(process.memoryUsage().rss / 1048576); };
+    const { execFileSync } = require('child_process');
+    const rss = () => {
+      global.gc();
+      if (process.platform !== 'darwin') return Math.round(process.memoryUsage().rss / 1048576);
+      const out = execFileSync('footprint', ['-f', 'bytes', '-p', String(process.pid)], { encoding: 'utf8' });
+      return Math.round(Number(out.match(/Footprint: (\\d+) B/)[1]) / 1048576);
+    };
     (async () => {
       const out = { baseline: rss() };
       const fop = await require(${JSON.stringify(path.join(root, 'dist/fop.js'))})();
@@ -46,11 +53,20 @@ function measureNode() {
 function browserRss(installDir, ignore) {
   const out = execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' });
   let kb = 0;
+  const pids = [];
   for (const line of out.split('\n')) {
     const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
-    if (m && m[3].includes(installDir) && !ignore.has(m[1])) kb += Number(m[2]);
+    if (m && m[3].includes(installDir) && !ignore.has(m[1])) { kb += Number(m[2]); pids.push(m[1]); }
   }
-  return MB(kb);
+  if (process.platform !== 'darwin') return MB(kb);
+  let bytes = 0;
+  for (const pid of pids) {
+    try {
+      const fp = execFileSync('footprint', ['-f', 'bytes', '-p', pid], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      bytes += Number((fp.match(/Footprint: (\d+) B/) || [, 0])[1]);
+    } catch { /* process exited meanwhile */ }
+  }
+  return Math.round(bytes / 1048576);
 }
 
 async function measureBrowser(pw, name, base) {
@@ -73,8 +89,9 @@ async function measureBrowser(pw, name, base) {
   // what the idle stop gives back (the site stops the engine after 60 s without rendering)
   const stopped = await page.evaluate(() => window.__playground.stopEngine());
   if (!stopped) throw new Error(`${name}: engine could not be stopped`);
-  await new Promise((r) => setTimeout(r, 3000));
-  await snap('engine stopped (idle)');
+  // browsers free a terminated worker's memory only after a GC and return pages to the OS lazily; give them time
+  await new Promise((r) => setTimeout(r, 30000));
+  await snap('engine stopped (idle), 30 s later');
   await page.evaluate(() => window.__playground.render());
   await snap('restarted, one render');
   await browser.close();

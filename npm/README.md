@@ -16,7 +16,7 @@ npm install wasm-fop
 ```js
 import createFop from 'wasm-fop';      // Node: also const createFop = require('wasm-fop')
 
-const fop = await createFop();          // loads the 29 MB engine (7 MB with brotli), about 0.35 s after download
+const fop = await createFop();          // loads the 28 MB engine (7 MB with brotli), about 0.35 s after download
 fop.setFile('doc.fo', `<?xml version="1.0"?>
 <fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
   <fo:layout-master-set>
@@ -102,12 +102,15 @@ Bundlers that support `new URL('./file', import.meta.url)` (Vite, webpack 5, Par
 `fop.js.wasm` automatically. Without a bundler, load it straight from a CDN:
 
 ```js
-import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.0/dist/fop.mjs';
+import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.1.1/dist/fop.mjs';
 const fop = await createFop();          // fetches fop.js.wasm from the same CDN directory
 ```
 
+Pin an exact version: `fop.mjs` and `fop.js.wasm` must come from the same release, and CDNs cache version ranges
+(`@0.1`) per file.
+
 Browsers need WasmGC and Wasm exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+. If you serve the
-files yourself, serve `.wasm` as `application/wasm` (and compressed, it shrinks from 29 MB to 7 MB with brotli).
+files yourself, serve `.wasm` as `application/wasm` (and compressed, it shrinks from 28 MB to 7 MB with brotli).
 
 ## API
 
