@@ -3,3 +3,5 @@ licenses/
 LICENSE
 THIRD-PARTY-NOTICES.md
 index.d.cts
+template.d.cts
+jsx-runtime.d.cts

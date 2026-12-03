@@ -51,6 +51,12 @@ raw = raw.replace(loadWasm, `const source = config.wasm_source;
           if (!(e instanceof TypeError)) throw e; // a server that does not send application/wasm
           result = await WebAssembly.instantiate(await response.arrayBuffer(), wasmImports);
         }
+      } else if (isNode && typeof process.getBuiltinModule === 'function') {
+        // Node reads the file itself: the loader's own Node path uses require(), which ES modules don't have
+        // (it would fall back to fetch(), which can't read file: URLs). getBuiltinModule: no import bundlers follow.
+        const fs = process.getBuiltinModule('fs/promises');
+        const file = await fs.readFile(String(wasmPath).startsWith('file:') ? new URL(wasmPath) : wasmPath);
+        result = await WebAssembly.instantiate(file, wasmImports);
       } else {
         result = await WebAssembly.instantiate(await runtime.fetchData(wasmPath), wasmImports);
       }

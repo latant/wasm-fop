@@ -38,6 +38,7 @@
         <li><a href="#resources">Files, URIs and the configuration</a></li>
         <li><a href="#api">API reference</a></li>
         <li><a href="#errors">Errors and events</a></li>
+        <li><a href="#templates">Templates: JSX and the fo tag</a></li>
         <li><a href="#playground">Using the playground</a></li>
         <li><a href="#constraints">Differences from FOP on the JVM</a></li>
         <li><a href="#fop-docs">Apache FOP and XSL-FO documentation</a></li>
@@ -48,13 +49,13 @@
     <h2 id="quick-start">1. Quick start</h2>
     <p>Install the <a href="https://www.npmjs.com/package/wasm-fop" target="_blank" rel="noopener">npm package</a>
       (<code>npm install wasm-fop</code>; ES module, CommonJS and TypeScript types), or import it from a CDN without
-      installing anything: <code>import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs'</code>.
+      installing anything: <code>import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.1/dist/fop.mjs'</code>.
       The engine, <code>fop.js.wasm</code>, is about 24 MB (about 6 MB with brotli) and is loaded from next to the
       module. To build it yourself, see the
       <a href="https://github.com/latant/wasm-fop#building" target="_blank" rel="noopener">README</a>.</p>
     <h3>Browser</h3>
 <pre><code>&lt;script type="module"&gt;
-  import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs';  // or 'wasm-fop' with a bundler
+  import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.1/dist/fop.mjs';  // or 'wasm-fop' with a bundler
   const fop = await createFop();                 // or createFop({ wasmPath: '/assets/fop.js.wasm' })
   const bytes = async (url) =&gt; new Uint8Array(await (await fetch(url)).arrayBuffer());
 
@@ -166,7 +167,69 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         <code>xml.externalEntityIgnored</code>. See <a href="https://xmlgraphics.apache.org/fop/2.11/events.html" target="_blank" rel="noopener">FOP events</a>.</li>
     </ul>
 
-    <h2 id="playground">5. Using the playground</h2>
+    <h2 id="templates">5. Templates: JSX and the fo tag</h2>
+    <p>Write documents as components, like server-side React, but with XSL-FO elements. <code>wasm-fop/template</code>
+      has a JSX runtime and a tagged template literal; both escape every string you put in, so data can't break the markup.</p>
+<pre><code>// tsconfig.json: "jsx": "react-jsx", "jsxImportSource": "wasm-fop"  (or /** @jsxImportSource wasm-fop */)
+import createFop from 'wasm-fop';
+import { render } from 'wasm-fop/template';
+
+const Line = ({ item }) =&gt; (
+  &lt;fo:table-row keep-together={{ 'within-page': 'always' }}&gt;
+    &lt;fo:table-cell&gt;&lt;fo:block&gt;{item.name}&lt;/fo:block&gt;&lt;/fo:table-cell&gt;
+    &lt;fo:table-cell&gt;&lt;fo:block text-align="end"&gt;{item.total.toFixed(2)}&lt;/fo:block&gt;&lt;/fo:table-cell&gt;
+  &lt;/fo:table-row&gt;
+);
+const Invoice = ({ invoice }) =&gt; (
+  &lt;fo:root&gt;
+    &lt;fo:layout-master-set&gt;
+      &lt;fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="2cm"&gt;
+        &lt;fo:region-body margin-bottom="1cm"/&gt;&lt;fo:region-after extent="1cm"/&gt;
+      &lt;/fo:simple-page-master&gt;
+    &lt;/fo:layout-master-set&gt;
+    &lt;fo:page-sequence master-reference="A4"&gt;
+      &lt;fo:static-content flow-name="xsl-region-after"&gt;
+        &lt;fo:block text-align="end"&gt;Page &lt;fo:page-number/&gt; of &lt;fo:page-number-citation ref-id="end"/&gt;&lt;/fo:block&gt;
+      &lt;/fo:static-content&gt;
+      &lt;fo:flow flow-name="xsl-region-body"&gt;
+        &lt;fo:block font-size="18pt"&gt;Invoice {invoice.no}&lt;/fo:block&gt;
+        &lt;fo:table width="100%" table-layout="fixed"&gt;
+          &lt;fo:table-body&gt;{invoice.items.map((item) =&gt; &lt;Line item={item}/&gt;)}&lt;/fo:table-body&gt;
+        &lt;/fo:table&gt;
+        &lt;fo:block id="end"/&gt;
+      &lt;/fo:flow&gt;
+    &lt;/fo:page-sequence&gt;
+  &lt;/fo:root&gt;
+);
+
+const fop = await createFop();
+fop.setFile('invoice.fo', render(&lt;Invoice invoice={invoice}/&gt;));
+const pdf = fop.transform({ input: 'invoice.fo' });</code></pre>
+    <ul>
+      <li><strong>XSL-FO names, typed.</strong> Elements and properties are those of the
+        <a href="https://www.w3.org/TR/xsl11/" target="_blank" rel="noopener">XSL 1.1 specification</a>, generated from FOP's own
+        tables, with keyword completion and links to the specification. Unknown elements, camelCase names, wrong value types and
+        objects used as content are compile errors. TypeScript does not check hyphenated attribute names, so a typo such as
+        <code>font-sise</code> compiles; FOP then reports an <code>invalidProperty</code> event.</li>
+      <li><strong>Compound properties</strong> are objects, because JSX doesn't allow dots in names:
+        <code>space-before={{ minimum: '4pt', optimum: '6pt' }}</code> becomes <code>space-before.minimum</code> and
+        <code>space-before.optimum</code>.</li>
+      <li><strong>Namespaces are added for you:</strong> <code>fo:</code> and <code>fox:</code> on <code>fo:root</code>, SVG and
+        <code>xlink</code> on <code>&lt;svg&gt;</code>.</li>
+      <li><strong>Components are synchronous functions</strong> (no hooks or state): load the data, then render.
+        <code>null</code>, <code>undefined</code> and booleans render nothing. Objects, Promises, <code>NaN</code> and characters XML
+        can't hold throw a <code>TypeError</code> naming the element or attribute.</li>
+    </ul>
+    <p>No build step? The <code>fo</code> tag escapes interpolated values and inserts nested templates and arrays as they are:</p>
+<pre><code>import { fo, raw, render } from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.1/dist/template.mjs';
+const rows = items.map((i) =&gt; fo`&lt;fo:table-row&gt;&lt;fo:table-cell&gt;&lt;fo:block&gt;${i.name}&lt;/fo:block&gt;&lt;/fo:table-cell&gt;&lt;/fo:table-row&gt;`);
+fop.setFile('list.fo', render(fo`&lt;fo:root&gt;…&lt;fo:table-body&gt;${rows}&lt;/fo:table-body&gt;…&lt;/fo:root&gt;`));
+// raw('&lt;fo:inline&gt;…&lt;/fo:inline&gt;'): trusted XML without escaping, never user data</code></pre>
+    <p>Compared with server-side React sent to a headless browser: no browser process to run, the same PDF everywhere, and a
+      native page model: running headers and footers, page X of Y, table headers repeated on every page, keeps, widows and
+      orphans, footnotes.</p>
+
+    <h2 id="playground">6. Using the playground</h2>
     <ul>
       <li>The <strong>workspace</strong> on the left is the set of registered files. Each file's URI is
         <code>file:///</code> plus its name, for example <code>file:///graphics/fop.jpg</code>. The document marked
@@ -190,7 +253,7 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         starts again from memory, without network, as soon as you edit or render (about half a second).</li>
     </ul>
 
-    <h2 id="constraints">6. Differences from FOP on the JVM</h2>
+    <h2 id="constraints">7. Differences from FOP on the JVM</h2>
     <table>
       <tr><th>Area</th><th>wasm-fop</th></tr>
       <tr><td>Input</td><td>XSL-FO only: no XSLT, no external DTD or entities, no file or network access. All resources come through <code>setFile</code>.</td></tr>
@@ -205,7 +268,7 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
     <p>The full list, with reasons, is in the
       <a href="https://github.com/latant/wasm-fop#constraints-compared-to-full-apache-fop-jvm" target="_blank" rel="noopener">README</a>.</p>
 
-    <h2 id="fop-docs">7. Apache FOP and XSL-FO documentation</h2>
+    <h2 id="fop-docs">8. Apache FOP and XSL-FO documentation</h2>
     <p>wasm-fop accepts the same XSL-FO as Apache FOP 2.11, so FOP's documentation applies:</p>
     <ul>
       <li><a href="https://xmlgraphics.apache.org/fop/2.11/" target="_blank" rel="noopener">Apache FOP 2.11 documentation</a></li>
@@ -217,7 +280,7 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         <a href="https://xmlgraphics.apache.org/fop/2.11/events.html" target="_blank" rel="noopener">events</a></li>
       <li><a href="https://www.w3.org/TR/xsl11/" target="_blank" rel="noopener">W3C XSL 1.1 specification</a> (XSL-FO)</li>
     </ul>
-    <h2 id="landscape">8. Other ways to make PDFs in the browser</h2>
+    <h2 id="landscape">9. Other ways to make PDFs in the browser</h2>
     <p>Screen-first tools ask, "How do we fit this web page onto paper?" A typesetter asks, "How should this document
       be set on the page?"</p>
     <p>Is HTML → PDF in the browser browser-independent? <strong>No.</strong> "HTML to PDF in the browser" covers three

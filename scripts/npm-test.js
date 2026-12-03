@@ -1,10 +1,13 @@
 // Tests the packed npm package (target/npm/wasm-fop-<version>.tgz) the way users get it: installed into a fresh
 // project, nothing from this repository on the path.
-//  1. Node: require('wasm-fop') and import 'wasm-fop' render a PDF, FopError is exported, default config works
+//  1. Node: require('wasm-fop') and import 'wasm-fop' (default wasm load and wasm as bytes) render a PDF, FopError is exported, default config works
 //  2. TypeScript: the bundled types compile for ESM and CommonJS consumers (strict, node16 resolution)
 //  3. Browsers (Chromium, Firefox, WebKit): the package's fop.mjs imported straight from a static server, as from a
-//     CDN (wasm found next to the module), on the page and in a module Web Worker
-//  4. Vite production build of an app that imports 'wasm-fop' (the wasm must be emitted and found)
+//     CDN (wasm found next to the module), on the page and in a module Web Worker; template.mjs with fo``
+//  4. Vite production build of an app that imports 'wasm-fop' (the wasm must be emitted and found) and renders a JSX
+//     document (jsxImportSource wasm-fop)
+//  5. wasm-fop/template: a TSX invoice type-checks (strict; wrong element, attribute and value types are errors),
+//     compiles with esbuild and with tsc, renders to a PDF in Node; fo`` from CommonJS
 // Run after node scripts/build-npm.js:   node scripts/npm-test.js [chromium firefox webkit]
 const fs = require('fs');
 const os = require('os');
@@ -58,12 +61,17 @@ function step(name, fn) {
       import createFop, { FopError, createFop as named } from 'wasm-fop';
       import { readFileSync } from 'node:fs';
       if (named !== createFop || typeof FopError !== 'function') throw new Error('ESM exports');
-      const fop = await createFop({ wasm: readFileSync(new URL(import.meta.resolve('wasm-fop/fop.js.wasm'))) });
-      fop.setFile('doc.fo', readFileSync('doc.fo'));
-      const pdf = fop.transform({ input: 'doc.fo' });
-      if (new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') throw new Error('not a PDF');
-      console.log(pdf.length);`);
-    return `${execFileSync(process.execPath, ['esm.mjs'], { cwd: dir, encoding: 'utf8' }).trim()} bytes, wasm passed as bytes`;
+      const sizes = [];
+      // default (wasm found next to fop.mjs, as in the README) and wasm passed as bytes
+      for (const options of [undefined, { wasm: readFileSync(new URL(import.meta.resolve('wasm-fop/fop.js.wasm'))) }]) {
+        const fop = await createFop(options);
+        fop.setFile('doc.fo', readFileSync('doc.fo'));
+        const pdf = fop.transform({ input: 'doc.fo' });
+        if (new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') throw new Error('not a PDF');
+        sizes.push(pdf.length);
+      }
+      console.log(sizes.join(', '));`);
+    return `${execFileSync(process.execPath, ['esm.mjs'], { cwd: dir, encoding: 'utf8' }).trim()} bytes, default load + wasm passed as bytes`;
   }));
 
   // 2. TypeScript
@@ -86,6 +94,78 @@ function step(name, fn) {
     return 'ESM + CommonJS, strict';
   }));
 
+  // 5. Templates (JSX and fo``)
+  results.push(await step('template', () => {
+    const w = (file, src) => fs.writeFileSync(path.join(dir, file), src);
+    w('invoice.tsx', `import createFop from 'wasm-fop';
+      import { render, fo, type FoChild } from 'wasm-fop/template';
+      type Line = { name: string; qty: number; price: number };
+      const Cell = ({ children, align }: { children: FoChild; align?: 'start' | 'end' }) =>
+        <fo:table-cell padding="2pt" border-bottom="0.5pt solid #ccc"><fo:block text-align={align}>{children}</fo:block></fo:table-cell>;
+      const Invoice = ({ no, lines }: { no: string; lines: Line[] }) => (
+        <fo:root>
+          <fo:layout-master-set>
+            <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="2cm">
+              <fo:region-body margin-bottom="1cm"/><fo:region-after extent="1cm"/>
+            </fo:simple-page-master>
+          </fo:layout-master-set>
+          <fo:page-sequence master-reference="A4">
+            <fo:static-content flow-name="xsl-region-after">
+              <fo:block text-align="end" font-size="8pt">Page <fo:page-number/> of <fo:page-number-citation ref-id="end"/></fo:block>
+            </fo:static-content>
+            <fo:flow flow-name="xsl-region-body" font-family="Helvetica" font-size="10pt">
+              <fo:block font-size="18pt" space-after="6pt" fox:alt-text="Invoice title">Invoice {no}</fo:block>
+              <fo:table width="100%" table-layout="fixed">
+                <fo:table-column column-width="proportional-column-width(3)"/><fo:table-column column-width="proportional-column-width(1)"/>
+                <fo:table-header><fo:table-row font-weight="bold"><Cell>Item</Cell><Cell align="end">Total</Cell></fo:table-row></fo:table-header>
+                <fo:table-body>
+                  {lines.map((l) => <fo:table-row key={l.name} keep-together={{ 'within-page': 'always' }}>
+                    <Cell>{l.name}</Cell><Cell align="end">{(l.qty * l.price).toFixed(2)}</Cell></fo:table-row>)}
+                </fo:table-body>
+              </fo:table>
+              {fo\`<fo:block space-before="6pt">\${'Thanks & bye <3'}</fo:block>\`}
+              <fo:block id="end"/>
+            </fo:flow>
+          </fo:page-sequence>
+        </fo:root>
+      );
+      // type errors, never run (the runtime would throw for e3 as well)
+      export const typeErrors = () => [
+        // @ts-expect-error unknown element
+        <fo:blok/>,
+        // @ts-expect-error camelCase is not an XSL-FO property
+        <fo:block fontSize="12pt"/>,
+        // @ts-expect-error objects are not content
+        <fo:block>{{ a: 1 }}</fo:block>,
+        // @ts-expect-error unknown compound component
+        <fo:block keep-together={{ 'within-pag': 'always' }}/>,
+      ];
+      const lines = Array.from({ length: 80 }, (_, i) => ({ name: \`Item \${i} <special> & "quoted"\`, qty: i + 1, price: 1.5 }));
+      const fop = await createFop();
+      fop.setFile('invoice.fo', render(<Invoice no="2026-001" lines={lines}/>));
+      const events: string[] = [];
+      const pdf = fop.transform({ input: 'invoice.fo', failOnError: true, onEvent: (e) => { events.push(e.id); } });
+      if (new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-') throw new Error('not a PDF');
+      if (events.length) throw new Error('events: ' + events.join(', '));
+      const pages = new TextDecoder('latin1').decode(pdf).match(/\\/Type \\/Page\\b/g)?.length;
+      console.log(\`\${pdf.length} bytes, \${pages} pages\`);
+      `);
+    w('tsconfig.tsx.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext', target: 'es2022',
+      jsx: 'react-jsx', jsxImportSource: 'wasm-fop', skipLibCheck: false, types: [], outDir: 'tsc-out' }, files: ['invoice.tsx'] }));
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')), type: 'module' }));
+    execFileSync(bin('tsc'), ['-p', 'tsconfig.tsx.json'], { cwd: dir, encoding: 'utf8' });           // type-check and emit
+    const viaTsc = execFileSync(process.execPath, ['tsc-out/invoice.js'], { cwd: dir, encoding: 'utf8' }).trim();
+    execFileSync(bin('esbuild'), ['invoice.tsx', '--jsx=automatic', '--jsx-import-source=wasm-fop', '--format=esm', '--outfile=invoice-esbuild.mjs', '--log-level=warning'], { cwd: dir });
+    const viaEsbuild = execFileSync(process.execPath, ['invoice-esbuild.mjs'], { cwd: dir, encoding: 'utf8' }).trim();
+    if (viaTsc !== viaEsbuild || !/ [2-9] pages$/.test(viaTsc)) throw new Error(`tsc: ${viaTsc}, esbuild: ${viaEsbuild}`);
+    w('tpl.cjs', `const { fo, render } = require('wasm-fop/template');
+      const x = render(fo\`<fo:root><fo:block>\${'<&>'}</fo:block></fo:root>\`);
+      if (!x.includes('xmlns:fo=') || !x.includes('&lt;&amp;&gt;')) throw new Error(x);`);
+    execFileSync(process.execPath, ['tpl.cjs'], { cwd: dir });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'consumer', private: true, version: '1.0.0' }));
+    return `TSX invoice (${viaTsc}) via tsc and esbuild, type errors caught, fo\`\` from CommonJS`;
+  }));
+
   // 3 + 4. Browsers: CDN-style (package files served statically) and a Vite production build
   fs.mkdirSync(path.join(dir, 'cdn'));
   fs.writeFileSync(path.join(dir, 'cdn/index.html'), `<!doctype html><script type="module">
@@ -96,7 +176,11 @@ function step(name, fn) {
     const page = fop.transform({ input: 'doc.fo' }).length;
     const worker = new Worker('/cdn/worker.js', { type: 'module' });
     const inWorker = await new Promise((resolve) => { worker.onmessage = (e) => resolve(e.data); worker.postMessage(fo); });
-    window.__result = { page, inWorker };
+    const { fo: t, render } = await import('/node_modules/wasm-fop/dist/template.mjs');
+    fop.setFile('tpl.fo', render(t\`<fo:root><fo:layout-master-set><fo:simple-page-master master-name="p"><fo:region-body/></fo:simple-page-master></fo:layout-master-set>
+      <fo:page-sequence master-reference="p"><fo:flow flow-name="xsl-region-body"><fo:block>\${'fo\`\` & <escaping>'}</fo:block></fo:flow></fo:page-sequence></fo:root>\`));
+    const tpl = fop.transform({ input: 'tpl.fo', failOnError: true }).length;
+    window.__result = { page, inWorker, tpl };
   </script>`);
   fs.writeFileSync(path.join(dir, 'cdn/worker.js'), `import createFop from '/node_modules/wasm-fop/dist/fop.mjs';
     const ready = createFop(); // handler first: messages that arrive while the engine loads must not be lost
@@ -104,10 +188,19 @@ function step(name, fn) {
   fs.mkdirSync(path.join(dir, 'vite-app'));
   fs.writeFileSync(path.join(dir, 'vite-app/index.html'), '<!doctype html><script type="module" src="./main.js"></script>');
   fs.writeFileSync(path.join(dir, 'vite-app/main.js'), `import createFop from 'wasm-fop';
+    import { render } from 'wasm-fop/template';
     import fo from '../doc.fo?raw';
+    import { Doc } from './doc.jsx';
     const fop = await createFop();
     fop.setFile('doc.fo', fo);
-    window.__result = { page: fop.transform({ input: 'doc.fo' }).length };`);
+    fop.setFile('jsx.fo', render(Doc({ title: 'JSX & <Vite>' })));
+    window.__result = { page: fop.transform({ input: 'doc.fo' }).length, jsx: fop.transform({ input: 'jsx.fo', failOnError: true }).length };`);
+  fs.writeFileSync(path.join(dir, 'vite-app/doc.jsx'), `/** @jsxImportSource wasm-fop */
+    export const Doc = ({ title }) => (
+      <fo:root>
+        <fo:layout-master-set><fo:simple-page-master master-name="p"><fo:region-body/></fo:simple-page-master></fo:layout-master-set>
+        <fo:page-sequence master-reference="p"><fo:flow flow-name="xsl-region-body"><fo:block font-weight="bold">{title}</fo:block></fo:flow></fo:page-sequence>
+      </fo:root>);`);
   results.push(await step('vite-build', () => {
     execFileSync(bin('vite'), ['build', '--target', 'esnext', '--logLevel', 'error', '--outDir', path.join(dir, 'vite-dist'), '--base', './'],
       { cwd: path.join(dir, 'vite-app'), encoding: 'utf8', env: { ...process.env, NODE_PATH: path.join(dir, 'node_modules') } });
@@ -134,8 +227,8 @@ function step(name, fn) {
           await page.goto(`http://127.0.0.1:8099${url}`);
           await page.waitForFunction(() => window.__result, null, { timeout: 120000 }).catch(() => {});
           const r = await page.evaluate(() => window.__result);
-          if (!r || !(r.page > 1000) || (label === 'cdn-style' && !(r.inWorker > 1000))) throw new Error(`${label}: ${JSON.stringify(r)} ${errors.join(' | ')}`);
-          out.push(label === 'cdn-style' ? 'cdn-style page + worker' : 'vite build');
+          if (!r || !(r.page > 1000) || (label === 'cdn-style' ? !(r.inWorker > 1000 && r.tpl > 1000) : !(r.jsx > 1000))) throw new Error(`${label}: ${JSON.stringify(r)} ${errors.join(' | ')}`);
+          out.push(label === 'cdn-style' ? 'cdn-style page + worker + fo``' : 'vite build + JSX');
           await page.close();
         }
         return out.join(', ');

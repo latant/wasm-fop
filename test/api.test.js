@@ -167,3 +167,15 @@ test('resources added, replaced or reconfigured between renders take effect', ()
   const ev2 = []; const pdf = new TextDecoder('latin1').decode(fop.transform({ input: 'file:///t.fo', config: 'file:///plain.xconf', onEvent: (e) => ev2.push(e) }));
   assert.ok(!ev2.some((e) => /fontSubstituted/.test(e.id)) && /Roboto/.test(pdf), 'changed config takes effect');
 });
+
+test('minimal font config: relative embed-url, no <base>, no <use-cache>', () => {
+  fop.setFile('fonts/Roboto.ttf', fs.readFileSync('examples/Roboto.ttf'));
+  fop.setFile('min.xconf', '<fop version="1.0"><renderers><renderer mime="application/pdf"><fonts>' +
+    '<font embed-url="fonts/Roboto.ttf"><font-triplet name="Roboto" style="normal" weight="normal"/></font>' +
+    '</fonts></renderer></renderers></fop>');
+  fop.setFile('min.fo', fo('<fo:block font-family="Roboto">Font</fo:block>'));
+  const events = [];
+  const pdf = new TextDecoder('latin1').decode(fop.transform({ input: 'min.fo', config: 'min.xconf', onEvent: (e) => events.push(e) }));
+  assert.ok(!events.some((e) => /fontSubstituted/.test(e.id)), JSON.stringify(events));
+  assert.match(pdf, /Roboto/);
+});

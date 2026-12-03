@@ -1,11 +1,29 @@
 {
   "name": "wasm-fop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Apache FOP 2.11 compiled to WebAssembly: XSL-FO to PDF in the browser and Node, no JVM, no server. Output pixel-identical to FOP on the JVM.",
-  "keywords": ["pdf", "xsl-fo", "xslfo", "fop", "apache-fop", "wasm", "webassembly", "typesetting", "pdf-generation", "browser"],
+  "keywords": [
+    "pdf",
+    "xsl-fo",
+    "xslfo",
+    "fop",
+    "apache-fop",
+    "wasm",
+    "webassembly",
+    "typesetting",
+    "pdf-generation",
+    "browser",
+    "jsx",
+    "template"
+  ],
   "homepage": "https://latant.github.io/wasm-fop/",
-  "repository": { "type": "git", "url": "git+https://github.com/latant/wasm-fop.git" },
-  "bugs": { "url": "https://github.com/latant/wasm-fop/issues" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/latant/wasm-fop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/latant/wasm-fop/issues"
+  },
   "license": "Apache-2.0",
   "author": "latant",
   "main": "./dist/fop.js",
@@ -13,13 +31,63 @@
   "types": "./index.d.cts",
   "exports": {
     ".": {
-      "import": { "types": "./index.d.mts", "default": "./dist/fop.mjs" },
-      "require": { "types": "./index.d.cts", "default": "./dist/fop.js" }
+      "import": {
+        "types": "./index.d.mts",
+        "default": "./dist/fop.mjs"
+      },
+      "require": {
+        "types": "./index.d.cts",
+        "default": "./dist/fop.js"
+      }
+    },
+    "./template": {
+      "import": {
+        "types": "./template.d.mts",
+        "default": "./dist/template.mjs"
+      },
+      "require": {
+        "types": "./template.d.cts",
+        "default": "./dist/template.cjs"
+      }
+    },
+    "./jsx-runtime": {
+      "import": {
+        "types": "./jsx-runtime.d.mts",
+        "default": "./dist/jsx-runtime.mjs"
+      },
+      "require": {
+        "types": "./jsx-runtime.d.cts",
+        "default": "./dist/jsx-runtime.cjs"
+      }
+    },
+    "./jsx-dev-runtime": {
+      "import": {
+        "types": "./jsx-runtime.d.mts",
+        "default": "./dist/jsx-runtime.mjs"
+      },
+      "require": {
+        "types": "./jsx-runtime.d.cts",
+        "default": "./dist/jsx-runtime.cjs"
+      }
     },
     "./fop.js.wasm": "./dist/fop.js.wasm",
     "./package.json": "./package.json"
   },
-  "files": ["dist/", "index.d.mts", "index.d.cts", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/"],
+  "files": [
+    "dist/",
+    "index.d.mts",
+    "index.d.cts",
+    "template.d.mts",
+    "template.d.cts",
+    "jsx-runtime.d.mts",
+    "jsx-runtime.d.cts",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
+    "licenses/"
+  ],
   "sideEffects": false,
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22.3"
+  }
 }

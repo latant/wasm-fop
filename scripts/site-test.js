@@ -169,7 +169,7 @@ async function runFlows(browser, name, base) {
   const links = await page.$$eval('a', (as) => as.map((a) => a.href));
   check(links.some((h) => h.startsWith('https://github.com/latant/wasm-fop')), 'docs: no GitHub link');
   check(links.some((h) => h.startsWith('https://xmlgraphics.apache.org/fop/')), 'docs: no Apache FOP link');
-  for (const id of ['quick-start', 'resources', 'api', 'errors', 'playground', 'constraints', 'fop-docs', 'landscape']) {
+  for (const id of ['quick-start', 'resources', 'api', 'errors', 'templates', 'playground', 'constraints', 'fop-docs', 'landscape']) {
     check(await page.locator('#' + id).count() === 1, `docs: section #${id} missing`);
   }
 

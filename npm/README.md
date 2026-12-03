@@ -46,9 +46,6 @@ Names without a scheme mean `file:///<name>`. A minimal configuration with an em
 
 ```xml
 <fop version="1.0">
-  <base>file:///</base>
-  <font-base>file:///</font-base>
-  <use-cache>false</use-cache>
   <renderers>
     <renderer mime="application/pdf">
       <disable-srgb-colorspace>true</disable-srgb-colorspace>
@@ -62,8 +59,90 @@ Names without a scheme mean `file:///<name>`. A minimal configuration with an em
 </fop>
 ```
 
-Without `config`, a built-in default is used: the 14 standard PDF fonts (Helvetica, Times, Courier, ...) and the
-settings above.
+Relative URIs in the configuration resolve against `file:///` like the names given to `setFile` (a `<base>` changes
+that), and FOP's font cache is always off (there is no disk to keep it on). Without `config`, a built-in default is
+used: the 14 standard PDF fonts (Helvetica, Times, Courier, ...) and the settings above.
+
+### Templates: JSX and the fo tag
+
+Write documents as components, like server-side React, but with XSL-FO elements: `wasm-fop/template` has a JSX
+runtime and a tagged template literal. Both escape every string you put in, so data can't break the markup.
+
+```tsx
+// tsconfig.json: "jsx": "react-jsx", "jsxImportSource": "wasm-fop"   (or a /** @jsxImportSource wasm-fop */ comment)
+import createFop from 'wasm-fop';
+import { render } from 'wasm-fop/template';
+
+const Line = ({ item }: { item: Item }) => (
+  <fo:table-row keep-together={{ 'within-page': 'always' }}>
+    <fo:table-cell><fo:block>{item.name}</fo:block></fo:table-cell>
+    <fo:table-cell><fo:block text-align="end">{item.total.toFixed(2)}</fo:block></fo:table-cell>
+  </fo:table-row>
+);
+
+const Invoice = ({ invoice }: { invoice: Invoice }) => (
+  <fo:root>
+    <fo:layout-master-set>
+      <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="2cm">
+        <fo:region-body margin-bottom="1cm"/>
+        <fo:region-after extent="1cm"/>
+      </fo:simple-page-master>
+    </fo:layout-master-set>
+    <fo:page-sequence master-reference="A4">
+      <fo:static-content flow-name="xsl-region-after">
+        <fo:block text-align="end">Page <fo:page-number/> of <fo:page-number-citation ref-id="end"/></fo:block>
+      </fo:static-content>
+      <fo:flow flow-name="xsl-region-body" font-family="Helvetica">
+        <fo:block font-size="18pt" space-after="6pt">Invoice {invoice.no}</fo:block>
+        <fo:table width="100%" table-layout="fixed">
+          <fo:table-header>…</fo:table-header>            {/* repeated on every page */}
+          <fo:table-body>{invoice.items.map((item) => <Line item={item}/>)}</fo:table-body>
+        </fo:table>
+        <fo:block id="end"/>
+      </fo:flow>
+    </fo:page-sequence>
+  </fo:root>
+);
+
+const fop = await createFop();
+fop.setFile('invoice.fo', render(<Invoice invoice={invoice}/>));
+const pdf = fop.transform({ input: 'invoice.fo' });
+```
+
+- **The element and property names are XSL-FO's**, so the [XSL 1.1 specification](https://www.w3.org/TR/xsl11/), FOP's
+  documentation and existing examples apply as they are. The types are generated from FOP's own tables: all
+  elements and properties, with keyword completion and a link to the specification section where there is one. Unknown
+  elements, camelCase names, wrong value types and objects used as content are compile errors. TypeScript does not
+  check *hyphenated* attribute names, so a typo like `font-sise` compiles, and FOP then reports an `invalidProperty`
+  event.
+- **Compound properties** (`keep-together.within-page`, `space-before.optimum`, ...) are objects in JSX, which
+  doesn't allow dots in names: `space-before={{ minimum: '4pt', optimum: '6pt' }}`.
+- **Namespaces are added for you**: `fo:` and `fox:` (FOP extensions such as `fox:alt-text`) on `fo:root`, SVG and
+  `xlink` on `<svg>` inside `fo:instream-foreign-object`.
+- **Components are plain synchronous functions**: no hooks, state or context. Load data first, then render.
+  `null`, `undefined` and booleans render nothing, so `{cond && <fo:block/>}` works. `key` is accepted and ignored.
+- **Mistakes fail loudly**: objects, Promises, `NaN` or characters XML can't contain (such as U+0001) throw a
+  `TypeError` that names the element or attribute.
+- Tested with TypeScript, esbuild and Vite. Babel needs `runtime: 'automatic'`, `importSource: 'wasm-fop'` and
+  `throwIfNamespace: false` (it rejects `fo:` names by default). For a classic `jsxFactory`, use `h` and `Fragment`
+  from `wasm-fop/template`.
+
+Without a build step, use the `fo` tag. Interpolated values are escaped, and nested `fo` templates and arrays are
+inserted as they are:
+
+```js
+import { fo, raw, render } from 'wasm-fop/template';
+
+const rows = items.map((i) => fo`<fo:table-row><fo:table-cell><fo:block>${i.name}</fo:block></fo:table-cell></fo:table-row>`);
+fop.setFile('list.fo', render(fo`
+  <fo:root>
+    …<fo:table-body>${rows}</fo:table-body>…
+  </fo:root>`));
+// raw('<fo:inline>…</fo:inline>') inserts trusted XML without escaping: never pass user data to it
+```
+
+`render(node)` returns the document string: an XML declaration, and the `fo:`/`fox:` namespace declarations on a
+`fo:root` written without them. JSX elements and `fo` templates can be mixed freely.
 
 ### Errors and events
 
@@ -101,7 +180,8 @@ Bundlers that support `new URL('./file', import.meta.url)` (Vite, webpack 5, Par
 `fop.js.wasm` automatically. Without a bundler, load it straight from a CDN:
 
 ```js
-import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.0/dist/fop.mjs';
+import createFop from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.1/dist/fop.mjs';
+import { fo, render } from 'https://cdn.jsdelivr.net/npm/wasm-fop@0.2.1/dist/template.mjs';
 const fop = await createFop();          // fetches fop.js.wasm from the same CDN directory
 ```
 
@@ -120,6 +200,7 @@ files yourself, serve `.wasm` as `application/wasm` (and compressed, it shrinks 
 | `fop.removeFile(uri)`, `fop.clearFiles()` | Remove one or all resources. |
 | `fop.transform({ input, config?, onEvent?, failOnError? })` | Render to PDF (`Uint8Array`). Throws `FopError`. |
 | `fop.setLogLevel(level)` | Java console logging: `'off'` (default), `'error'`, `'warn'`, `'info'`, `'debug'`. |
+| `render(node)`, ``fo`…` ``, `raw(xml)`, `h`, `Fragment` | From `wasm-fop/template`: see [Templates](#templates-jsx-and-the-fo-tag). JSX runtime: `wasm-fop/jsx-runtime`. |
 
 TypeScript types are included.
 

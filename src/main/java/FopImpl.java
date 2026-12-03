@@ -103,13 +103,17 @@ public class FopImpl {
     });
 
     var resourceResolver = createResourceResolver();
-    var parser = new FopConfParser(new ByteArrayInputStream(configXmlBytes), new URI("."), resourceResolver);
+    // Base file:/// so relative URIs in the config resolve to the same keys setFile uses for bare names (a <base>
+    // in the config still wins).
+    var parser = new FopConfParser(new ByteArrayInputStream(configXmlBytes), new URI("file:///"), resourceResolver);
     var fopFactorBuilder = parser.getFopFactoryBuilder();
     fopFactorBuilder.setPreferRenderer(true);
     fopFactorBuilder.setStrictFOValidation(false);
     fopFactorBuilder.setTargetResolution(300);
 
     var fopFactory = fopFactorBuilder.build();
+    // No disk to cache font metrics on (and the cache needs Java serialization): always off, whatever the config says.
+    fopFactory.getFontManager().disableFontCache();
 
     var foUserAgent = fopFactory.newFOUserAgent();
     // FOP reports many failures (e.g. an image that cannot be decoded) as events and keeps going, so the PDF
