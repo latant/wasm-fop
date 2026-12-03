@@ -38,6 +38,7 @@
         <li><a href="#playground">Using the playground</a></li>
         <li><a href="#constraints">Differences from FOP on the JVM</a></li>
         <li><a href="#fop-docs">Apache FOP and XSL-FO documentation</a></li>
+        <li><a href="#landscape">Other ways to make PDFs in the browser</a></li>
       </ol>
     </nav>
 
@@ -170,7 +171,10 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         same messages are also marked in the editor.</li>
       <li>Non-UTF-8 documents (many FOP examples are ISO-8859-1) are decoded using their XML declaration. Once you
         edit one, it is sent to FOP as UTF-8, with the declaration updated to match.</li>
-      <li>Everything happens locally in your browser. No file leaves your machine, and your edits are not saved.</li>
+      <li>Everything happens locally in your browser. No file leaves your machine, and your edits are not saved.
+        A render makes no network request at all: the engine works on the files in memory, and the preview's
+        pdf.js data (standard fonts, image decoders) is fetched once when the page loads. Network requests only
+        happen when the page loads and when you pick an example (to download its files).</li>
     </ul>
 
     <h2 id="constraints">6. Differences from FOP on the JVM</h2>
@@ -201,6 +205,40 @@ fs.writeFileSync('doc.pdf', fop.transform({ input: 'file:///doc.fo', config: 'fi
         <a href="https://xmlgraphics.apache.org/fop/2.11/events.html" target="_blank" rel="noopener">events</a></li>
       <li><a href="https://www.w3.org/TR/xsl11/" target="_blank" rel="noopener">W3C XSL 1.1 specification</a> (XSL-FO)</li>
     </ul>
+    <h2 id="landscape">8. Other ways to make PDFs in the browser</h2>
+    <p>Is HTML → PDF in the browser browser-independent? <strong>No.</strong> "HTML to PDF in the browser" covers three
+      different things:</p>
+    <ol>
+      <li><strong>Native print</strong> (<code>window.print()</code>, "Save as PDF", CSS Paged Media). Each browser lays out
+        the page with its own engine and writes the PDF with its own backend. No web API returns PDF bytes; the user
+        always goes through the print dialog. Paged-media support differs: page margin boxes (running headers, page
+        numbers) exist only in Chromium 131+, and Safari has had <code>@page size</code> only since 18.2.
+        <a href="https://pagedjs.org/" target="_blank" rel="noopener">Paged.js</a> and
+        <a href="https://vivliostyle.org/" target="_blank" rel="noopener">Vivliostyle</a> paginate in JavaScript, but
+        the PDF still comes from the browser's print.</li>
+      <li><strong>Screenshot libraries</strong> (html2canvas, html2pdf.js, html-to-image). They run in every browser, but
+        they paint the DOM into a canvas with the host browser's fonts and put the bitmap into the PDF. Text can't be
+        selected, and pixels still vary per browser.</li>
+      <li><strong>Library-based engines</strong> (jsPDF, PDFKit, pdfmake, @react-pdf/renderer, Typst via typst.ts,
+        wasm-fop). Layout engine and PDF writer ship with the page, so the same input and fonts give the same PDF in
+        every browser and in Node. This is the only deterministic category, and none of these take arbitrary HTML/CSS.</li>
+    </ol>
+    <table>
+      <tr><th>Approach</th><th>Same output in all browsers</th><th>Vector text</th><th>No dialog</th><th>Pagination</th><th>Download</th></tr>
+      <tr><td><code>window.print()</code> + CSS</td><td>no</td><td>yes</td><td>no</td><td>good in Chrome 131+, basic elsewhere</td><td>0</td></tr>
+      <tr><td>Paged.js / Vivliostyle + print</td><td>no</td><td>yes</td><td>no</td><td>good</td><td>0.1–0.25 MB gz</td></tr>
+      <tr><td>html2canvas / html2pdf.js</td><td>no</td><td>no (bitmap)</td><td>yes</td><td>image slicing</td><td>0.05–0.26 MB gz</td></tr>
+      <tr><td>jsPDF / pdf-lib / PDFKit</td><td>yes</td><td>yes</td><td>yes</td><td>manual (x/y)</td><td>0.13–0.23 MB gz</td></tr>
+      <tr><td>pdfmake / @react-pdf/renderer</td><td>yes</td><td>yes</td><td>yes</td><td>good for business documents</td><td>0.3–0.46 MB gz + fonts</td></tr>
+      <tr><td>Typst (typst.ts)</td><td>yes</td><td>yes</td><td>yes</td><td>very good</td><td>~7 MB br + fonts</td></tr>
+      <tr><td><strong>wasm-fop</strong></td><td><strong>yes, pixel-identical to FOP on the JVM</strong></td><td>yes</td><td>yes</td><td>very good (FOP)</td><td>~8.4 MB br</td></tr>
+      <tr><td>Puppeteer / Gotenberg / WeasyPrint / Prince</td><td>server only</td><td>yes</td><td>yes</td><td>good to excellent</td><td>server</td></tr>
+    </table>
+    <p>When to use what, in short: for "let the user print this page", use <code>window.print()</code>. For invoices and
+      reports in a new web app, use pdfmake or @react-pdf/renderer. For real typesetting in a new project, use Typst.
+      If you have existing XSL-FO/XSLT pipelines, or need FOP's exact output in the browser or offline, use wasm-fop.
+      The full comparison, with sources, versions and sizes:
+      <a href="https://github.com/latant/wasm-fop/blob/main/docs/browser-pdf-generation.md" target="_blank" rel="noopener">docs/browser-pdf-generation.md</a>.</p>
   </main>
 </body>
 </html>
