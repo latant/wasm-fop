@@ -14,4 +14,6 @@
 - Metadata: regenerate with `scripts/gen-metadata.sh`; hand-written entries go in
   `src/main/resources/META-INF/native-image/dev.latanti/wasm-fop/`.
 - Showcase site (`site/`): any change there (or to `dist/` API/behaviour it uses) must pass `node scripts/site-test.js`
-  (part of verify): preview, every example pixel-compared, error/import flows, docs, in all 3 browsers.
+  (part of verify): preview, every example pixel-compared, no network request during any render (a selling point: no server
+  involved in rendering), error/import flows, docs, in all 3 browsers. `.github/workflows/pages.yml` only builds and
+  deploys the site to GitHub Pages; keep its toolchain versions in sync with `docker/Dockerfile`.

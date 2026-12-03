@@ -4,6 +4,9 @@ This project compiles [Apache FOP](https://xmlgraphics.apache.org/fop/) 2.11 (XS
 GraalVM Native Image **Web Image** backend (`--tool:svm-wasm`). The goal is reliable PDF rendering from JavaScript
 (Node and browser) with no JVM and no server.
 
+**Try it in your browser: [latant.github.io/wasm-fop](https://latant.github.io/wasm-fop/)**: playground (edit XSL-FO,
+render to PDF locally, no server) and [documentation](https://latant.github.io/wasm-fop/docs.html).
+
 > Why FOP: it is a mature, deterministic paged-layout engine. It supports XSL-FO 1.1, Knuth line breaking,
 > hyphenation, tables, keeps and breaks, markers, footnotes, PDF/A and font subsetting. No JS-native tool matches it.
 > It is a Java library, so the plan is to bring the compiled code to JS instead of rewriting the engine.
@@ -84,6 +87,15 @@ drop, new file). On the right, **Render** (Ctrl/Cmd+Enter) produces the PDF in t
 line numbers and also marked in the editor. A documentation page covers usage, URIs, config, errors and events,
 and differences from FOP on the JVM, and links to the Apache FOP 2.11 docs, the XSL-FO spec and this repository.
 
+Live: **https://latant.github.io/wasm-fop/**. Every push to `main` rebuilds and publishes it
+(`.github/workflows/pages.yml`: pinned GraalVM and Binaryen as in `docker/Dockerfile`, `npm run build && npm run site`,
+`actions/deploy-pages`). The workflow only builds and deploys; verification stays local (`npm run verify`).
+
+No server is involved in rendering, and a render makes **no network request**. The engine works on the files in
+memory. The preview uses one pdf.js worker for the page's lifetime, and its data files (standard fonts, image and
+colour decoders, listed in `pdfjs/preload.json`) are fetched once at page load and handed to pdf.js from memory.
+Network requests happen only at page load and when an example is picked (to download its files).
+
 ```bash
 npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 33 MB, app 4.6 MB)
 npm run site:serve                  # http://127.0.0.1:8090/
@@ -93,6 +105,7 @@ npm run site:serve                  # http://127.0.0.1:8090/
 `scripts/site-test.js` (part of `npm run verify`) drives the built site in Chromium, Firefox and WebKit:
 - visible preview
 - every example loaded and rendered through the UI, pixel-compared against the JVM
+- every example rendered a second time with request tracking: any network request during a render fails the test
 - an ISO-8859-1 document edited and re-rendered
 - the error flow (message, line link, editor marker) and the import flow
 - the docs page
@@ -284,6 +297,42 @@ The XSL-FO layout engine is FOP's own code, unmodified: line breaking, hyphenati
 footnotes, markers, multi-column regions, bookmarks and links, barcodes and SVG via Batik (vector, no
 rasterization), CID fonts, bleed and crop marks, rounded corners. For all 65 test documents the wasm output is
 pixel-identical to the JVM output, in Node and in all three browser engines.
+
+## Browser-side PDF generation: the landscape
+
+Full research, with sources, versions and sizes: [docs/browser-pdf-generation.md](docs/browser-pdf-generation.md)
+(state 2026-12).
+
+**Is HTML → PDF in the browser browser-independent? No.** "HTML to PDF in the browser" covers three things:
+
+1. **Native print** (`window.print()`, "Save as PDF", CSS Paged Media). Each browser lays out the page with its own
+   engine and writes the PDF with its own backend. There is no web API that returns PDF bytes; the user always goes
+   through the print dialog. Paged-media support differs a lot: page margin boxes (running headers, page numbers)
+   exist only in Chromium 131+, and Safari has had `@page size` only since 18.2. Output differs per browser, version
+   and OS. Paged.js and Vivliostyle paginate in JavaScript, but the PDF still comes from the browser's print.
+2. **Screenshot libraries** (html2canvas, html2pdf.js, html-to-image). They run in every browser, but they paint the
+   DOM into a canvas with the host browser's fonts and put the bitmap into the PDF: text can't be selected, files are
+   large, and pixels still vary per browser. `jsPDF.html()` keeps text as vector, but its layout is weak.
+3. **Library-based engines** (jsPDF, PDFKit, pdfmake, @react-pdf/renderer, Typst via typst.ts, wasm-fop). Layout
+   engine and PDF writer ship with the page, so the same input and fonts give the same PDF in every browser and in
+   Node. This is the only deterministic category, and none of these take arbitrary HTML/CSS.
+
+| Approach | Same output in all browsers | Vector text | No dialog | Pagination | Download |
+|---|---|---|---|---|---|
+| `window.print()` + CSS | no | yes | no | good in Chrome 131+, basic elsewhere | 0 |
+| Paged.js / Vivliostyle + print | no | yes | no | good | 0.1–0.25 MB gz |
+| html2canvas / html2pdf.js | no | no (bitmap) | yes | image slicing | 0.05–0.26 MB gz |
+| jsPDF / pdf-lib / PDFKit | yes | yes | yes | manual (x/y) | 0.13–0.23 MB gz |
+| pdfmake / @react-pdf/renderer | yes | yes | yes | good for business documents | 0.3–0.46 MB gz + fonts |
+| Typst (typst.ts) | yes | yes | yes | very good | ~7 MB br + fonts |
+| **wasm-fop** | **yes, pixel-identical to FOP on the JVM** | yes | yes | very good (FOP) | ~8.4 MB br |
+| Puppeteer / Gotenberg / WeasyPrint / Prince | server only | yes | yes | good to excellent | server |
+
+When to use what, in short: for "let the user print this page", use `window.print()`. For invoices and reports in a
+new web app, use pdfmake or @react-pdf/renderer (small; check RTL needs). For real typesetting in a new project, use
+Typst. If you have existing XSL-FO/XSLT pipelines, or need FOP's exact output client-side or offline, use wasm-fop.
+For pixel-exact HTML/CSS, render on a server with a pinned headless Chromium. There is no in-browser XSL-FO
+alternative with a track record (cool-japan/fop, xsl-fo-js and kumiori are covered in the full document).
 
 ## GraalVM vs alternatives
 
