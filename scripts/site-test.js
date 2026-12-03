@@ -2,6 +2,7 @@
 //  1. page loads, Monaco editor + engine worker start, the welcome document renders automatically
 //  2. every example is loaded and rendered through the playground (one via the real <select>), the PDFs are
 //     written to examples/**/X-site-<browser>.pdf and pixel-compared against the JVM output (scripts/compare.sh)
+//     each example is then rendered once more with request tracking: a render must make no network request
 //  3. error flow: broken FO → error message with line link in the messages panel, click jumps to the line
 //  4. import flow: file input with an .fo + image, render via Ctrl/Cmd+Enter, no error events
 //  5. docs page: links to the GitHub repo and the Apache FOP documentation
@@ -28,6 +29,10 @@ async function testBrowser(pw, name, base) {
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('dialog', (d) => d.accept());
+  // a render (FOP + pdf.js preview) must not touch the network; requests while `rendering` are failures
+  let rendering = null;
+  const renderRequests = [];
+  page.on('request', (r) => { if (rendering) renderRequests.push(`${rendering}: ${r.method()} ${r.url()}`); });
   const t0 = Date.now();
 
   // 1. load + welcome render
@@ -69,9 +74,15 @@ async function testBrowser(pw, name, base) {
       return { ok: true, pdf: btoa(s) };
     }, doc.path);
     check(r.ok, `${doc.path}: render failed in the playground: ${JSON.stringify(r.error)}`);
+    rendering = doc.path; // render the loaded workspace again: FOP and preview only, no loading
+    const again = await page.evaluate(async () => (await window.__playground.render()).ok);
+    rendering = null;
+    check(again, `${doc.path}: second render failed`);
     fs.writeFileSync(path.join(examples, doc.path.replace(/\.fo$/, `-site-${name}.pdf`)), Buffer.from(r.pdf, 'base64'));
     rendered++;
   }
+
+  check(renderRequests.length === 0, `network requests during renders:\n  ${renderRequests.slice(0, 10).join('\n  ')}`);
 
   // 2b. non-UTF-8 document edited in the editor: re-encoded as UTF-8, characters must survive
   const latin1 = await page.evaluate(async () => {
@@ -124,7 +135,7 @@ async function testBrowser(pw, name, base) {
   const links = await page.$$eval('a', (as) => as.map((a) => a.href));
   check(links.some((h) => h.startsWith('https://github.com/latant/wasm-fop')), 'docs: no GitHub link');
   check(links.some((h) => h.startsWith('https://xmlgraphics.apache.org/fop/')), 'docs: no Apache FOP link');
-  for (const id of ['quick-start', 'resources', 'api', 'errors', 'playground', 'constraints', 'fop-docs']) {
+  for (const id of ['quick-start', 'resources', 'api', 'errors', 'playground', 'constraints', 'fop-docs', 'landscape']) {
     check(await page.locator('#' + id).count() === 1, `docs: section #${id} missing`);
   }
 

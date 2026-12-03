@@ -46,12 +46,24 @@ const rel = (p) => path.relative(examples, p).split(path.sep).join('/');
     loader: { '.ttf': 'file' }, nodePaths: [path.join(root, 'node_modules')] };
   await esbuild.build({ ...common, entryPoints: { app: path.join(src, 'src/app.js') }, outdir: out,
     alias: { 'monaco-lite': liteEntry, 'pdfjs-lite': path.join(pdfjsDir, 'build/pdf.min.mjs') } });
-  // pdf.js (preview): worker + data files it loads on demand
+  // pdf.js (preview): worker + the data files it can ask for (standard fonts, image/colour decoders). The app
+  // fetches everything listed in pdfjs/preload.json once at page load and serves it to pdf.js from memory, so a
+  // render never touches the network. Not shipped: cmaps (only for non-embedded CJK fonts, which FOP never writes),
+  // QuickJS (PDF form scripting) and the CMYK ICC profile (pdf.js then uses its built-in CMYK conversion).
   fs.mkdirSync(path.join(out, 'pdfjs'), { recursive: true });
   fs.copyFileSync(path.join(pdfjsDir, 'build/pdf.worker.min.mjs'), path.join(out, 'pdfjs/pdf.worker.min.mjs'));
-  for (const d of ['standard_fonts', 'cmaps', 'wasm', 'iccs']) {
-    if (fs.existsSync(path.join(pdfjsDir, d))) fs.cpSync(path.join(pdfjsDir, d), path.join(out, 'pdfjs', d), { recursive: true });
+  const preload = {};
+  for (const [kind, dir, keep] of [['standardFontDataUrl', 'standard_fonts', /\.(pfb|ttf)$/],
+    ['wasmUrl', 'wasm', /^(qcms_bg|openjpeg|jbig2)\.wasm$/]]) {
+    fs.mkdirSync(path.join(out, 'pdfjs', dir), { recursive: true });
+    preload[kind] = { dir, files: [] };
+    for (const f of fs.readdirSync(path.join(pdfjsDir, dir))) {
+      if (!keep.test(f) && !/^LICENSE/.test(f)) continue;
+      fs.copyFileSync(path.join(pdfjsDir, dir, f), path.join(out, 'pdfjs', dir, f));
+      if (keep.test(f)) preload[kind].files.push(f);
+    }
   }
+  fs.writeFileSync(path.join(out, 'pdfjs/preload.json'), JSON.stringify(preload));
   await esbuild.build({ ...common, entryPoints: { 'editor.worker': path.join(monacoDir, 'esm/vs/editor/editor.worker.js') }, outdir: out });
 
   // static pages and the engine worker (not bundled: it imports the engine module as-is)

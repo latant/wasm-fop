@@ -5,6 +5,28 @@ import * as pdfjs from 'pdfjs-lite';
 const asset = (p) => new URL(p, import.meta.url).href;
 pdfjs.GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
 
+// No network during a render: FOP runs on files already in memory, and the preview uses one pdf.js worker for the
+// page's lifetime plus pdf.js data files fetched once at page load (list written by scripts/build-site.js).
+const pdfWorker = new pdfjs.PDFWorker();
+const pdfData = fetch(asset('./pdfjs/preload.json')).then((r) => r.json()).then(async (manifest) => {
+  const data = new Map();
+  await Promise.all(Object.entries(manifest).flatMap(([kind, { dir, files }]) => files.map(async (f) => {
+    const r = await fetch(asset(`./pdfjs/${dir}/${f}`));
+    if (!r.ok) throw new Error(`pdf.js data ${dir}/${f}: HTTP ${r.status}`);
+    data.set(`${kind}/${f}`, new Uint8Array(await r.arrayBuffer()));
+  })));
+  return data;
+});
+let pdfDataMap = new Map();
+pdfData.then((m) => { pdfDataMap = m; }, (e) => console.error(e));
+class MemoryDataFactory {
+  async fetch({ kind, filename }) {
+    const bytes = pdfDataMap.get(`${kind}/${filename}`);
+    if (!bytes) throw new Error(`pdf.js data ${kind}/${filename} is not preloaded`);
+    return bytes.slice();
+  }
+}
+
 self.MonacoEnvironment = {
   getWorker: () => new Worker(new URL('./editor.worker.js', import.meta.url), { type: 'module' }),
 };
@@ -389,9 +411,9 @@ document.addEventListener('keydown', (e) => {
 // ---------- preview (pdf.js: same look in every browser, also where no built-in PDF viewer exists) ----------
 async function renderPreview(pdf) {
   const generation = ++previewGeneration;
+  await pdfData.catch(() => {});
   const task = pdfjs.getDocument({
-    data: pdf.slice(), cMapUrl: asset('./pdfjs/cmaps/'), cMapPacked: true,
-    standardFontDataUrl: asset('./pdfjs/standard_fonts/'), wasmUrl: asset('./pdfjs/wasm/'), iccUrl: asset('./pdfjs/iccs/'),
+    data: pdf.slice(), worker: pdfWorker, useWorkerFetch: false, BinaryDataFactory: MemoryDataFactory,
   });
   const doc = await task.promise;
   const width = Math.max(200, ui.pages.clientWidth - 32);
