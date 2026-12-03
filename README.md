@@ -42,7 +42,7 @@ Node (CommonJS, `dist/fop.js`):
 
 ```js
 const createFop = require('./dist/fop.js');
-const fop = await createFop();                       // ~0.35 s: loads and instantiates the 28 MB wasm
+const fop = await createFop();                       // ~0.3 s: loads and instantiates the 24 MB wasm
 fop.setFile('file:///config.xconf', configBytes);    // Uint8Array
 fop.setFile('file:///Roboto.ttf', fontBytes);
 fop.setFile('file:///graphics/logo.png', pngBytes);
@@ -119,11 +119,11 @@ colour decoders, listed in `pdfjs/preload.json`) are fetched once at page load a
 Network requests happen only at page load and when an example is picked (to download its files).
 
 The engine worker is stopped after 60 s without rendering, which gives back its memory (compiled code and Java
-heap, several hundred MB, see [Memory](#memory)). The page keeps the wasm bytes (28 MB) and the bundled worker
+heap, several hundred MB, see [Memory](#memory)). The page keeps the wasm bytes (24 MB) and the bundled worker
 script (`fop-worker.js`, started from a `blob:` URL), so the restart on the next edit or render also needs no network.
 
 ```bash
-npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 28 MB, app 4.6 MB)
+npm run build && npm run site       # → site/dist (static files, deployable as-is; engine 24 MB, app 4.6 MB)
 npm run site:serve                  # http://127.0.0.1:8090/
 ```
 
@@ -203,7 +203,7 @@ Requirements:
 
 ```bash
 export JAVA_HOME=/path/to/graalvm-25.6; export PATH=$JAVA_HOME/bin:$PATH
-npm run build      # ≈1–2 min; dist/ (wasm: 27.7 MB raw, 10.0 MB gzip -9, 7.0 MB brotli -q11)
+npm run build      # ≈1–2 min; dist/ (wasm: 24.5 MB raw, 8.4 MB gzip -9, 6.2 MB brotli -q11)
 npm run verify     # build + full verification, see below
 ```
 
@@ -224,6 +224,7 @@ Docker volumes.
 explicit error.
 
 Debugging wasm stack traces: `KEEP_WAT=1 npm run build`, then `node test.js foo 2>&1 | node scripts/wasm-trace.js`.
+That build skips the `wasm-opt` step (function numbers must match the `.wat`); `WASM_OPT=0` skips it as well.
 This turns `wasm-function[24154]` into Java-like names, e.g. `_ImageReader_readRaster___I_ImageReadParam_Raster`.
 `setLogLevel('debug')` also prints the Java stack trace behind every error and error event.
 
@@ -290,28 +291,28 @@ Measured with `node scripts/measure-memory.js` on macOS arm64. Metric: **physica
 shows; RSS also counts freed pages the allocator keeps and overstates by 30–60%). Node: whole process, median of 3
 runs. Browsers: all processes of the browser, so the blank page is the baseline. Runs vary by about ±10%.
 
-| MB | Before (33.2 MB wasm) | Now (27.7 MB wasm) |
+| MB | Original (33.2 MB wasm) | Now (24.5 MB wasm) |
 |---|---|---|
-| Node: engine loaded | 331 | **195** |
-| Node: after first render | 471 | 378 |
-| Node: after all 66 examples, and after 2 more rounds | 610–614 | **510–514** (flat: no leak) |
-| Chromium: blank → first render → 66 renders → 132 renders | 48 → 432 → 878 → 792 | 48 → 428 → 862 → 986 |
-| Firefox: same | 350 → 965 → 1390 → 1519 | 347 → 979 → 1416 → 1502 |
-| WebKit: same | 62 → 574 → 895 → 802 | 62 → 546 → 950 → 791 |
-| Site, engine stopped after idle (30 s later): Chromium / Firefox / WebKit | (no idle stop) | **298 / 756 / 380** |
+| Node: engine loaded | 331 | **187** |
+| Node: after first render | 471 | **243** |
+| Node: after all 66 examples, and after 2 more rounds | 610–614 | **399–404** (flat: no leak) |
+| Chromium: blank → first render → 66 renders → 132 renders | 48 → 432 → 878 → 792 | 48 → 426 → 821 → 950 |
+| Firefox: same | 350 → 965 → 1390 → 1519 | 348 → 975 → 1164 → 1401 |
+| WebKit: same | 62 → 574 → 895 → 802 | 58 → 514 → 804 → 690 |
+| Site, engine stopped after idle (30 s later): Chromium / Firefox / WebKit | (no idle stop) | **290 / 738 / 373** |
 | JVM (stock FOP), all 66 examples | 503 peak (RSS) | |
 
-So the engine's share in a browser is about 0.4–0.6 GB after the first render and 0.8–1.1 GB after many different
-documents (more of FOP has been compiled by then). The build changes below save about 100 MB in Node, but make no
-measurable difference in browsers while rendering. What saves memory there is the site's idle stop (410–750 MB given
-back once the browser has collected the stopped worker) and, for loading, the smaller download (brotli 8.4 → 7.0 MB).
-Rendering speed is unchanged; loading in Node is about 20% faster.
+In Node the engine now needs about a third less memory, and renders are 10–20% faster. In a browser the engine's
+share is about 0.4–0.6 GB after the first render and 0.7–1 GB after many different documents (more of FOP has been
+compiled by then); the build changes help there only a little. What gives memory back in browsers is the site's idle
+stop (410–750 MB, once the browser has collected the stopped worker). The download went from 8.4 to 6.2 MB (brotli).
 
 Where the memory goes (Node, from `vmmap`): machine code compiled from the wasm (lazily, only for functions that run),
 compiler scratch memory, the wasm bytes V8 keeps for lazy compilation, and only about 60 MB of Java objects. Memory
 follows the amount of code that has run, not the documents. The engine builds a new FOP factory per render, so FOP's
-caches don't accumulate. In the generated code, 27% is the setup of the image heap (≈200k pre-initialised objects,
-mostly strings and class metadata of the reachable code); the build report shows no other large block that could go.
+caches don't accumulate (reusing the factory was measured: about 0.7 ms per render saved, not worth the stale-cache
+risk). In the generated code, 27% is the setup of the image heap (≈200k pre-initialised objects, mostly strings and
+class metadata of the reachable code); the build report shows no other large block that could go.
 
 What was done:
 - **Smaller image-heap setup functions** (`-H:ImageHeapObjectsPerFunction=1000` in `pom.xml`). Web Image creates the
@@ -328,6 +329,11 @@ What was done:
   statically they pulled in the whole XML Schema implementation. −1.3 MB.
 - **No zip file system** (excluded provider): Web Image's in-memory file system lists all installed file system
   providers when it starts. −0.2 MB.
+- **Binaryen `wasm-opt -O2`** after the build (`build.js`): −3 MB, 10–20% faster renders, about 200 MB less in Node.
+  `-ocimfs 1000` keeps Binaryen from inlining the image-heap setup chunks back into one huge function (which costs
+  130 MB after loading). The feature list is explicit, so a newer Binaryen can't emit wasm features browsers lack.
+- **Streaming compilation** in the loader (browsers, when the wasm is fetched by URL): compiling overlaps the download;
+  ready 50–300 ms earlier on a 4 MB/s connection.
 - **Idle stop in the site** (not in the npm package): see [Showcase site](#showcase-site-playground).
 
 Tried and not effective: `-Os` (no change), V8 Liftoff-only (no change), eager optimisation (`--no-liftoff`: 11 GB and
@@ -362,7 +368,7 @@ not yet implemented.
 | Fonts | TrueType/OpenType work, including CID fonts (`cid-fonts.fo` renders identically) | The font manager is stubbed (no system fonts). Type 1 fonts (`.pfb`/`.afm`) are untested. |
 | Hyphenation | No hyphenation patterns are bundled, exactly as with stock FOP (`hyphenate="true"` gives a "Hyphenation pattern not found" warning event, and `hyphen.fo` renders identically on both without hyphenation) | FOP's patterns are a separate download (OFFO, `fop-hyph`). Adding them to the classpath at build time is untested. |
 | Threads | Single-threaded. One `transform` at a time per instance, and it blocks the JS thread | No threads in Web Image. Use one instance per Web Worker for parallelism. |
-| Memory and size | 28 MB wasm (7.0 MB brotli). ≈380 MB in Node after the first render, ≈510 MB steady; in browsers the engine adds ≈0.4–0.6 GB, growing to ≈0.8–1.1 GB (see [Memory](#memory)). ~0.35 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | Mostly machine code that the browser compiles from the wasm, not Java objects (≈60 MB). PDF-only build; further reductions are listed under [Memory](#memory). |
+| Memory and size | 24 MB wasm (6.2 MB brotli). ≈240 MB in Node after the first render, ≈400 MB steady; in browsers the engine adds ≈0.4–0.6 GB, growing to ≈0.8–1.1 GB (see [Memory](#memory)). ~0.35 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | Mostly machine code that the browser compiles from the wasm, not Java objects (≈60 MB). PDF-only build; further reductions are listed under [Memory](#memory). |
 | Error reporting | Errors as `FopError` with message, Java type, line/column and cause chain; FOP events via `onEvent` | Java stack *frames* are not exposed: in wasm they are only function indices (see `scripts/wasm-trace.js`). |
 | Stability | Experimental GraalVM backend, Oracle GraalVM only (GFTC licence for the builder; generated code is yours) | Pin the GraalVM version. Each upgrade must pass `npm run verify`. |
 | Browser support | Needs WasmGC + exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+ | Verified in Chromium 159, Firefox 159, WebKit 27.2. Older browsers cannot run it at all. |
@@ -406,7 +412,7 @@ set on the page?"
 | jsPDF / pdf-lib / PDFKit | yes | yes | yes | manual (x/y) | 0.13–0.23 MB gz |
 | pdfmake / @react-pdf/renderer | yes | yes | yes | good for business documents | 0.3–0.46 MB gz + fonts |
 | Typst (typst.ts) | yes | yes | yes | very good | ~7 MB br + fonts |
-| **wasm-fop** | **yes, pixel-identical to FOP on the JVM** | yes | yes | very good (FOP) | ~7.0 MB br |
+| **wasm-fop** | **yes, pixel-identical to FOP on the JVM** | yes | yes | very good (FOP) | ~6.2 MB br |
 | Puppeteer / Gotenberg / WeasyPrint / Prince | server only | yes | yes | good to excellent | server |
 
 When to use what, in short: for "let the user print this page", use `window.print()`. For invoices and reports in a
@@ -419,7 +425,7 @@ alternative with a track record (cool-japan/fop, xsl-fo-js and kumiori are cover
 
 | Option | Fidelity to FOP | Bundle (raw / compressed) | Effort | Risk |
 |---|---|---|---|---|
-| **GraalVM Web Image (this repo)** | Same engine; 65/65 pixel-identical in Node + 3 browsers | 28 MB / 7.0 MB br | Done for the core: ≈790 lines of wasm-specific code | Experimental, Oracle-only, version regressions (25.6 crash), no export API |
+| **GraalVM Web Image (this repo)** | Same engine; 65/65 pixel-identical in Node + 3 browsers | 24 MB / 6.2 MB br | Done for the core: ≈790 lines of wasm-specific code | Experimental, Oracle-only, version regressions (25.6 crash), no export API |
 | CheerpJ 5 | Same engine on a real OpenJDK, full AWT | tens of MB, loaded on demand | Very low | Commercial licence for commercial use, CDN-hosted, slower (JIT in JS) |
 | TeaVM 0.17 (WasmGC) | Same engine, but no `javax.xml` and minimal AWT | probably smaller | High: shim JAXP and AWT geometry | Small project |
 | **Rust port of FOP** | New engine; matching FOP pixel for pixel is a multi-year effort | ~2–5 MB plausible | **Very high**: ~125k LOC PDF path + 30k xmlgraphics-commons (+ Batik ~156k, or usvg) | Behaviour drift, long tail of FO features |

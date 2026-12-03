@@ -21,7 +21,7 @@ step "prerequisites"
 [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/native-image" ]] || { echo "JAVA_HOME must point to Oracle GraalVM 25.1+ (sdk install java 25.6.5.1-graal)"; exit 2; }
 "$JAVA_HOME/bin/native-image" --tool:svm-wasm --version >/dev/null 2>&1 || { echo "$JAVA_HOME has no Web Image (--tool:svm-wasm); use Oracle GraalVM, not CE"; exit 2; }
 export PATH="$JAVA_HOME/bin:$PATH"
-need wasm-as "brew install binaryen"; need node "Node >= 22"; need gs "brew install ghostscript"; need compare "brew install imagemagick"
+need wasm-as "brew install binaryen"; need wasm-opt "brew install binaryen"; need node "Node >= 22"; need gs "brew install ghostscript"; need compare "brew install imagemagick"
 [[ -d node_modules/playwright ]] || { echo "missing: playwright (pnpm install && pnpm exec playwright install chromium firefox webkit)"; exit 2; }
 "$JAVA_HOME/bin/java" -version 2>&1 | head -2
 

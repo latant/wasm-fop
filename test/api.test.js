@@ -125,3 +125,32 @@ test('conveniences: string data, bare file names, built-in default config', () =
   fop.removeFile('plain.fo');
   assert.throws(() => fop.transform({ input: 'file:///plain.fo' }), { name: 'FopError' });
 });
+
+test('resources added, replaced or reconfigured between renders take effect', () => {
+  const doc = fo('<fo:block><fo:external-graphic src="file:///swap.png"/></fo:block>');
+  const run = () => { const events = []; const pdf = render(doc, { onEvent: (e) => events.push(e) }); return { pdf: new TextDecoder('latin1').decode(pdf), events }; };
+  fop.removeFile('file:///swap.png');
+  const missing = run();
+  assert.ok(missing.events.some((e) => /imageNotFound/.test(e.id)), 'missing image reported');
+  fop.setFile('file:///swap.png', fs.readFileSync('examples/graphics/asf-logo.png'));
+  const added = run();
+  assert.ok(!added.events.some((e) => /imageNotFound/.test(e.id)), 'image added later is found');
+  const size = (s) => (s.match(/\/Width (\d+)/) || [])[1];
+  fop.setFile('file:///swap.png', fs.readFileSync('examples/graphics/asf-logo-nt.png'));
+  fop.setFile('file:///swap.png', fs.readFileSync('examples/graphics/asf-logo.png'));     // same bytes again: no-op
+  const same = run();
+  assert.equal(size(same.pdf), size(added.pdf));
+  fop.setFile('file:///swap.png', fs.readFileSync('examples/graphics/fop.jpg').subarray(0)); // different image
+  fop.setFile('file:///swap.png', new Uint8Array(fs.readFileSync('examples/graphics/page.gif')));
+  const replaced = run();
+  assert.notEqual(size(replaced.pdf), size(added.pdf), 'replaced image is used');
+  // config change: a font triplet only the new config defines
+  fop.setFile('file:///Roboto.ttf', fs.readFileSync('examples/Roboto.ttf'));
+  const robotoDoc = fo('<fo:block font-family="Roboto">Font</fo:block>');
+  fop.setFile('file:///plain.xconf', '<fop version="1.0"><base>file:///</base><renderers><renderer mime="application/pdf"><filterList><value>null</value></filterList></renderer></renderers></fop>');
+  const withoutFont = (() => { const ev = []; fop.setFile('file:///t.fo', robotoDoc); fop.transform({ input: 'file:///t.fo', config: 'file:///plain.xconf', onEvent: (e) => ev.push(e) }); return ev; })();
+  assert.ok(withoutFont.some((e) => /fontSubstituted/.test(e.id)), 'no Roboto without font config');
+  fop.setFile('file:///plain.xconf', new TextDecoder().decode(config));
+  const ev2 = []; const pdf = new TextDecoder('latin1').decode(fop.transform({ input: 'file:///t.fo', config: 'file:///plain.xconf', onEvent: (e) => ev2.push(e) }));
+  assert.ok(!ev2.some((e) => /fontSubstituted/.test(e.id)) && /Roboto/.test(pdf), 'changed config takes effect');
+});

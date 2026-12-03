@@ -32,9 +32,28 @@ raw = raw.slice(0, bootstrap);
 const loadWasm = 'const wasmPath = config.wasm_path || runtime.getCurrentFile() + ".wasm";\n    const file = await runtime.fetchData(wasmPath);\n    const result = await WebAssembly.instantiate(file, wasmImports);';
 if (!raw.includes(loadWasm)) throw new Error('GraalVM loader layout changed: wasm loading not found, update build.js');
 raw = raw.replace(loadWasm, `const source = config.wasm_source;
-    const result = source instanceof WebAssembly.Module
-      ? { instance: await WebAssembly.instantiate(source, wasmImports) }
-      : await WebAssembly.instantiate(source ?? await runtime.fetchData(config.wasm_path || runtime.getCurrentFile() + ".wasm"), wasmImports);`);
+    let result;
+    if (source instanceof WebAssembly.Module) {
+      result = { instance: await WebAssembly.instantiate(source, wasmImports) };
+    } else if (source !== undefined) {
+      result = await WebAssembly.instantiate(source, wasmImports);
+    } else {
+      const wasmPath = config.wasm_path || runtime.getCurrentFile() + ".wasm";
+      // Browsers: compile while downloading (and let the browser cache compiled code). Node reads a file path.
+      const isNode = typeof process !== 'undefined' && !!(process.versions && process.versions.node);
+      if (!isNode && typeof fetch === 'function' && typeof WebAssembly.instantiateStreaming === 'function') {
+        const response = await fetch(wasmPath);
+        if (!response.ok) throw new Error(\`could not load \${wasmPath}: HTTP \${response.status}\`);
+        try {
+          result = await WebAssembly.instantiateStreaming(response.clone(), wasmImports);
+        } catch (e) {
+          if (!(e instanceof TypeError)) throw e; // a server that does not send application/wasm
+          result = await WebAssembly.instantiate(await response.arrayBuffer(), wasmImports);
+        }
+      } else {
+        result = await WebAssembly.instantiate(await runtime.fetchData(wasmPath), wasmImports);
+      }
+    }`);
 
 // One factory body, emitted as CommonJS (Node) and as an ES module (browsers, bundlers).
 const factory = (defaultWasmPath) => `
@@ -184,5 +203,19 @@ mkdirSync('dist', { recursive: true });
 // because document.currentScript is gone by the time the async factory runs.
 writeFileSync('dist/fop.js', "'use strict';\n" + factory('undefined') + 'module.exports = createFop;\nmodule.exports.createFop = createFop;\nmodule.exports.default = createFop;\nmodule.exports.FopError = FopError;\n');
 writeFileSync('dist/fop.mjs', factory("new URL('./fop.js.wasm', import.meta.url).href") + 'export default createFop;\nexport { createFop, FopError };\n');
-copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
+// Binaryen's optimizer on the Web Image output: about 11% smaller (brotli 7.0 -> 6.1 MB), 10-20% faster renders,
+// about 200 MB less memory in Node after many renders, identical PDFs. Explicit feature list (what Web Image emits), so a newer Binaryen can't introduce wasm features
+// that browsers don't support yet. Skipped for KEEP_WAT=1 (scripts/wasm-trace.js maps function indices through the
+// unoptimized .wat) and with WASM_OPT=0.
+const WASM_FEATURES = ['gc', 'reference-types', 'exception-handling', 'bulk-memory', 'nontrapping-float-to-int',
+  'sign-ext', 'mutable-globals', 'multivalue'];
+if (process.env.KEEP_WAT || process.env.WASM_OPT === '0') {
+  console.log('wasm-opt skipped (KEEP_WAT or WASM_OPT=0): dist/fop.js.wasm is the unoptimized Web Image output');
+  copyFileSync('target/fop.js.wasm', 'dist/fop.js.wasm'); // loader resolves <script>.wasm next to itself
+} else {
+  // -ocimfs 1000: don't inline large single-caller functions. Binaryen otherwise merges the image-heap setup chunks
+  // (-H:ImageHeapObjectsPerFunction) back into one huge function: +130 MB after loading in Node.
+  run(process.platform === 'win32' ? 'wasm-opt.exe' : 'wasm-opt', ['-O2', '-ocimfs', '1000', ...WASM_FEATURES.map((f) => `--enable-${f}`),
+    'target/fop.js.wasm', '-o', 'dist/fop.js.wasm']);
+}
 console.log('wrote dist/fop.js (CommonJS), dist/fop.mjs (ES module), dist/fop.js.wasm');
