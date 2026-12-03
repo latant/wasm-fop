@@ -12,7 +12,8 @@ function run(cmd, args) {
 }
 
 if (!process.argv.includes('--skip-native')) {
-  run(process.platform === 'win32' ? 'mvnw.cmd' : './mvnw', ['-q', 'clean', 'package', 'native:compile',
+  // MVN overrides the Maven wrapper (e.g. MVN=mvn on CI runners that have Maven, so nothing is downloaded)
+  run(process.env.MVN || (process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'), ['-q', 'clean', 'package', 'native:compile',
     'dependency:build-classpath', '-Dmdep.outputFile=target/cp.txt']);
   // ~1.5 GB text form; keep with KEEP_WAT=1 to map wasm-function[N] in stack traces (scripts/wasm-trace.js)
   if (!process.env.KEEP_WAT) rmSync('target/fop.js.wat', { force: true });

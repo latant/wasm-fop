@@ -59,8 +59,11 @@ jobs:
 
       - name: Build engine and site
         run: |
+          mvn -v | head -1
           npm run -s build
           npm run -s site
+        env:
+          MVN: mvn   # the runner's preinstalled Maven; the wrapper's download from Maven Central can be refused on CI
 
       - uses: actions/upload-pages-artifact@v5
         with:
