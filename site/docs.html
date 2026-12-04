@@ -69,9 +69,9 @@
     <p>Rendering is synchronous and blocks the thread it runs on. In a web page, run the engine in a
       <code>Worker</code> (module worker) the way this playground does
       (<a href="https://github.com/latant/wasm-fop/blob/main/site/src/fop-worker.js" target="_blank" rel="noopener">fop-worker.js</a>).
-      Browsers need WasmGC and Wasm exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+. Serve
+      Browsers need WasmGC and Wasm exception handling with exnref: Chrome/Edge 137+, Firefox 131+, Safari 18.4+. Serve
       <code>.wasm</code> as <code>application/wasm</code>.</p>
-    <h3>Node (22 or later)</h3>
+    <h3>Node (24.15 or later)</h3>
 <pre><code>const fs = require('fs');
 const createFop = require('wasm-fop');
 

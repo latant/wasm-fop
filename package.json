@@ -20,7 +20,7 @@
   "author": "",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=24.15"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

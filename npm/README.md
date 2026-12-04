@@ -188,8 +188,8 @@ const fop = await createFop();          // fetches fop.js.wasm from the same CDN
 Pin an exact version: `fop.mjs` and `fop.js.wasm` must come from the same release, and CDNs cache version ranges
 (`@0.1`) per file.
 
-Browsers need WasmGC and Wasm exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+. If you serve the
-files yourself, serve `.wasm` as `application/wasm` (and compressed, it shrinks from 24 MB to 6 MB with brotli).
+Needs WasmGC and Wasm exception handling with exnref: Node 24.15+, Deno 2.3.2+, Chrome/Edge 137+, Firefox 131+,
+Safari 18.4+. If you serve the files yourself, serve `.wasm` as `application/wasm` (and compressed, it shrinks from 24 MB to 6 MB with brotli).
 
 ## API
 

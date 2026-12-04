@@ -64,7 +64,7 @@ engine itself as `{ wasm }`: bytes or a compiled `WebAssembly.Module`, then noth
 </script>
 ```
 
-The wasm build needs WasmGC and exception handling (Wasm 3.0): Chrome/Edge 119+, Firefox 120+, Safari 18.2+.
+The wasm build needs WasmGC and exception handling with exnref (Wasm 3.0): Chrome/Edge 137+, Firefox 131+, Safari 18.4+.
 Serve `.wasm` as `application/wasm`.
 
 ### Errors and events
@@ -218,7 +218,7 @@ examples/                       Apache FOP examples (images as file:///graphics/
 Requirements:
 - **Oracle GraalVM 25.1 or later**, with Web Image. It is only in Oracle GraalVM, not in CE. Tested on **25.6.5.1**: `sdk install java 25.6.5.1-graal`, or the [download](https://www.oracle.com/java/technologies/downloads/).
 - **Binaryen 119 or later** on `PATH` (`brew install binaryen`, tested with 133).
-- **Node 22 or later.** Node below 25 needs `--experimental-wasm-exnref`.
+- **Node 24.15 or later**: the first Node with Wasm exception handling (exnref) on by default. Older Node cannot load the wasm (`CompileError: … Invalid opcode 0x1f`); Node 22 also crashes with `--experimental-wasm-exnref`.
 - For verification: Ghostscript, ImageMagick, and `pnpm install && pnpm exec playwright install chromium firefox webkit`.
 - **Build hosts:** macOS (arm64) natively and Linux natively (verified in `docker/Dockerfile`, arm64 and amd64
   images), or **any host with Docker** (Windows included) via `scripts/docker-verify.sh`. The substitutions only
@@ -398,7 +398,7 @@ not yet implemented.
 | Memory and size | 24 MB wasm (6.2 MB brotli). ≈240 MB in Node after the first render, ≈400 MB steady; in browsers the engine adds ≈0.4–0.6 GB, growing to ≈0.8–1.1 GB (see [Memory](#memory)). ~0.35 s startup, first render ~0.3 s (warm: ~10 ms for a small document) | Mostly machine code that the browser compiles from the wasm, not Java objects (≈60 MB). PDF-only build; further reductions are listed under [Memory](#memory). |
 | Error reporting | Errors as `FopError` with message, Java type, line/column and cause chain; FOP events via `onEvent` | Java stack *frames* are not exposed: in wasm they are only function indices (see `scripts/wasm-trace.js`). |
 | Stability | Experimental GraalVM backend, Oracle GraalVM only (GFTC licence for the builder; generated code is yours) | Pin the GraalVM version. Each upgrade must pass `npm run verify`. |
-| Browser support | Needs WasmGC + exception handling: Chrome/Edge 119+, Firefox 120+, Safari 18.2+ | Verified in Chromium 159, Firefox 159, WebKit 27.2. Older browsers cannot run it at all. |
+| Browser support | Needs WasmGC + exception handling (exnref): Chrome/Edge 137+, Firefox 131+, Safari 18.4+ | Verified in Chromium 159, Firefox 159, WebKit 27.2. Older browsers cannot run it at all. |
 | Build host | macOS and Linux verified, any OS via Docker | Native Windows build not tried. |
 | PDF dates | `CreationDate`/XMP dates are written in UTC (`…Z`) | Stock FOP uses the JVM's local time zone. The instant is the same. |
 
