@@ -193,6 +193,7 @@ src/main/java/FopErrorScenarios.java  error/event paths for the metadata agent
 src/test/java/                  JUnit: PureJavaInflater vs java.util.zip
 test/api.test.js                API tests on the wasm build: FopError, events, failOnError, argument checks
 test/template.test.mjs          wasm-fop/template: JSX runtime and fo`` tag (escaping, namespaces, errors, a render)
+scripts/template-examples.js    all examples as JSX and fo`` (parsed by scripts/FoToJson.java) → *-jsx.pdf, *-tpl.pdf
 npm/                            the npm package: README, package.json, types; src/ = template + JSX runtime sources
 scripts/build-npm.js            assembles and packs npm/ ; scripts/npm-test.js tests the tarball (Node, TS, TSX, Vite, browsers)
 scripts/gen-fo-types.js         npm/template.d.mts from FOP's element/property tables (scripts/FoSchemaDump.java)
@@ -274,7 +275,7 @@ Web Image as a focus area.
 | build | `node build.js` |
 | unit tests | JUnit: `PureJavaInflater` against `java.util.zip` (random/text/PNG data, raw and zlib, tiny and large buffers) |
 | API tests | `test/api.test.js` on `dist/fop.js`: PDF output, `FopError` for malformed XML / invalid FO / missing input, events + `failOnError` for a missing image, ignored external entity, argument checks, reuse after errors |
-| templates | `test/template.test.mjs`: JSX runtime and `fo` tag (escaping, namespaces, compound properties, error messages) and a JSX document rendered to PDF |
+| templates | `test/template.test.mjs`: JSX runtime and `fo` tag (escaping, namespaces, compound properties, error messages) and a JSX document rendered to PDF. `scripts/template-examples.js`: every example document rewritten as JSX (esbuild, components, spreads, compound objects, implicit namespaces) and as nested `fo` templates; each PDF must be byte-identical to the plain `.fo` render (normalized) and pixel-identical to the JVM |
 | JVM reference | `FopJavaMain`: every `examples/**/*.fo` with stock FOP on the JVM (LittleCMS, native zlib, Marlin) → `*-jvm.pdf` |
 | Node | `test.js` with `dist/fop.js` → `*-js.pdf` |
 | browsers | `scripts/browser-test.js`: `test/browser/index.html` with `dist/fop.mjs` in headless Chromium, Firefox, WebKit → `*-<browser>.pdf`, plus an error-reporting check (`FopError` with position) |
