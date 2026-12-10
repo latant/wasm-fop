@@ -51,7 +51,16 @@ jobs:
           key: m2-${{ hashFiles('pom.xml') }}
 
       - name: Install dependencies
+        # Maven Central refuses or times out downloads from GitHub runners (a cold ~/.m2 cache fails at the first
+        # plugin): Maven resolves through Google's mirror of Central instead.
         run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings><mirrors><mirror>
+            <id>google-maven-central</id><mirrorOf>central</mirrorOf>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          </mirror></mirrors></settings>
+          EOF
           corepack enable
           pnpm install --frozen-lockfile --reporter=append-only
         env:
